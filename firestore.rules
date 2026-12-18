@@ -1,0 +1,53 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function own(uid) { return request.auth != null && request.auth.uid == uid; }
+    function joined() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/joins/$(request.auth.uid));
+    }
+
+    // config/invite holds { code: "..." }. It matches no rule, so no one can read it from the app.
+
+    // Having a joins/{uid} document means the person knew the group code.
+    match /joins/{uid} {
+      allow get: if own(uid);
+      allow create, update: if own(uid)
+        && request.resource.data.keys().hasOnly(['code'])
+        && request.resource.data.code == get(/databases/$(database)/documents/config/invite).data.code;
+    }
+
+    // The group sees every member; each person changes only their own document.
+    match /members/{uid} {
+      allow read: if joined();
+      allow create, update: if joined() && own(uid)
+        && request.resource.data.keys().hasOnly(['name', 'icon', 'joined', 'days', 'chg'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 30
+        && request.resource.data.icon is string
+        && request.resource.data.icon.size() <= 8
+        && request.resource.data.days is map
+        && request.resource.data.get('chg', 0) is number;
+    }
+
+    // High-fives: one per person per check-in.
+    match /cheers/{id} {
+      allow read: if joined();
+      allow create: if joined()
+        && request.resource.data.keys().hasOnly(['to', 'day', 'from'])
+        && request.resource.data.from == request.auth.uid
+        && id == request.resource.data.to + '_' + request.resource.data.day + '_' + request.auth.uid;
+      allow delete: if joined() && resource.data.from == request.auth.uid;
+    }
+
+    // Weigh-ins are visible to their owner only.
+    match /weights/{uid}/days/{day} {
+      allow read, delete: if own(uid);
+      allow create, update: if own(uid) && joined()
+        && request.resource.data.keys().hasOnly(['lb', 'at'])
+        && request.resource.data.lb is number
+        && request.resource.data.lb >= 60 && request.resource.data.lb <= 500;
+    }
+  }
+}

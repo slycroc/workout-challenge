@@ -1,0 +1,432 @@
+import { createBackend } from './backend.js';
+import { WORKOUTS, EFFORT, AVATARS, effort, iconFor, videoFor } from './workouts.js';
+import { key, parse, add, today, monday, fmt, daysBetween, isRest, planDay, phaseAt, stats, badges, weightSummary, signed } from './stats.js';
+
+const $ = (id) => document.getElementById(id);
+function h(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k === 'style') e.style.cssText = v;
+    else if (k.startsWith('on')) e[k] = v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  e.append(...kids.filter((x) => x != null && x !== false));
+  return e;
+}
+const show = (id, on) => { $(id).hidden = !on; };
+const say = (id, text, bad) => { const m = $(id); m.hidden = !text; m.textContent = text || ''; m.classList.toggle('bad', !!bad); };
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+let backend, db, plan = null;
+let user = null, authed = false, joined = false, loaded = false, failed = '';
+let members = {}, weights = {}, cheers = {}, editing = false;
+let tab = 'today', month = null, weekOff = 0;
+const me = () => user && members[user.uid];
+
+/* ---------- which screen ---------- */
+let screen = '';
+function render() {
+  const next = failed || !authed || (joined && !loaded) ? 'loading' : !user ? 'auth' : !me() || editing ? 'profile' : 'app';
+  $('loading-msg').textContent = failed || 'Warming up…';
+  if (next !== screen) {
+    screen = next;
+    ['loading', 'auth', 'profile', 'app'].forEach((v) => show('v-' + v, v === next));
+    if (next === 'profile') openProfile();
+    if (next !== 'app' && $('sheet').open) $('sheet').close();
+    scrollTo(0, 0);
+  }
+  if (!plan) return;
+  const t = today();
+  document.documentElement.style.setProperty('--hot', phaseAt(plan, t).color);
+  if (screen !== 'app') return;
+  $('nav-me').textContent = me().icon;
+  document.querySelectorAll('.tabs button').forEach((b) => {
+    const on = b.dataset.tab === tab;
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    show('tab-' + b.dataset.tab, on);
+  });
+  ({ today: renderToday, cal: renderCal, group: renderGroup, me: renderMe })[tab]();
+}
+document.querySelectorAll('.tabs button').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; render(); scrollTo(0, 0); }; });
+
+/* ---------- accounts ---------- */
+let creating = false;
+function setAuthMode(c) {
+  creating = c;
+  $('auth-h').textContent = $('auth-go').textContent = c ? 'Create account' : 'Log in';
+  $('auth-swap').textContent = c ? 'Have an account? Log in' : 'New here? Create an account';
+  $('a-pass').autocomplete = c ? 'new-password' : 'current-password';
+  show('auth-reset', !c); say('auth-msg');
+}
+const AUTH_ERRORS = {
+  'auth/invalid-credential': 'That email and password don’t match.',
+  'auth/user-not-found': 'That email and password don’t match.',
+  'auth/wrong-password': 'That email and password don’t match.',
+  'auth/email-already-in-use': 'That email already has an account. Log in instead.',
+  'auth/weak-password': 'Use a password with at least 6 characters.',
+  'auth/invalid-email': 'Check the email address.',
+  'auth/missing-email': 'Type your email first.',
+  'auth/missing-password': 'Type a password.',
+  'auth/too-many-requests': 'Too many tries. Wait a few minutes and try again.',
+  'auth/network-request-failed': 'No connection. Try again.',
+};
+const authError = (e) => AUTH_ERRORS[e.code] || `That didn’t work (${e.code || e.message}).`;
+$('auth-swap').onclick = () => setAuthMode(!creating);
+$('auth-form').onsubmit = async (ev) => {
+  ev.preventDefault(); say('auth-msg'); $('auth-go').disabled = true;
+  try {
+    await backend[creating ? 'signUp' : 'signIn']($('a-email').value.trim(), $('a-pass').value);
+    $('a-pass').value = '';
+  } catch (e) { say('auth-msg', authError(e), true); } finally { $('auth-go').disabled = false; }
+};
+$('auth-reset').onclick = async () => {
+  try {
+    await backend.resetPassword($('a-email').value.trim());
+    say('auth-msg', 'If that email has an account, a reset link is on its way. Check spam too.');
+  } catch (e) { say('auth-msg', authError(e), true); }
+};
+function logOut() { stopWatching(); backend.signOut(); }
+
+/* ---------- profile ---------- */
+const invite = new URLSearchParams(location.hash.slice(1)).get('join') || '';
+if (invite) setAuthMode(true);
+$('p-icons').append(...AVATARS.map((a) => h('label', {}, h('input', { type: 'radio', name: 'icon', value: a, 'aria-label': a }), h('span', {}, a))));
+$('p-icons').onchange = (e) => { $('p-face').textContent = e.target.value; };
+function openProfile() {
+  const m = me(), icon = m?.icon || AVATARS[Math.floor(Math.random() * AVATARS.length)];
+  $('profile-h').textContent = m ? 'Edit your profile' : 'Set up your profile';
+  $('profile-go').textContent = m ? 'Save' : 'Join the group';
+  $('p-name').value = m?.name || '';
+  $('p-face').textContent = icon;
+  document.querySelectorAll('[name=icon]').forEach((r) => { r.checked = r.value === icon; });
+  $('p-code').value = invite;
+  show('p-code-box', !joined && !backend.preview); show('profile-cancel', !!m); say('profile-msg');
+}
+$('profile-cancel').onclick = () => { editing = false; render(); };
+$('profile-out').onclick = logOut;
+$('profile-form').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const name = $('p-name').value.trim(), icon = document.querySelector('[name=icon]:checked').value;
+  if (!name) { say('profile-msg', 'Type a display name.', true); return; }
+  $('profile-go').disabled = true; say('profile-msg');
+  try {
+    if (me()) await saveMember((d) => { d.name = name; d.icon = icon; });
+    else {
+      if (!joined) await backend.joinGroup(user.uid, $('p-code').value.trim());
+      await db.doc('members/' + user.uid).set({ name, icon, joined: new Date().toISOString(), days: {} });
+      watchGroup(); confetti();
+    }
+    editing = false; render();
+  } catch (e) {
+    say('profile-msg', e.code === 'permission-denied' ? 'That group code didn’t work. Check it with the organiser.' : 'That wasn’t saved. Check your connection and try again.', true);
+  } finally { $('profile-go').disabled = false; }
+};
+
+/* ---------- today ---------- */
+function renderToday() {
+  const t = today(), before = t < plan.start, s = planDay(plan, t), shown = before ? planDay(plan, plan.start) : s;
+  const mine = me().days[t], done = mine?.status === 'done', video = shown && videoFor(shown.w, plan);
+  $('hero').replaceChildren(
+    h('p', {}, fmt(t, { weekday: 'long', month: 'long', day: 'numeric' })),
+    h('div', { class: 'big', 'aria-hidden': 'true' }, done ? '🎉' : before ? '⏳' : s ? iconFor(s.w) : '🏅'),
+    h('div', { class: 'name' }, done ? 'Nailed it!' : before ? plural(daysBetween(t, plan.start), 'day') + ' to go' : s ? s.w : 'Plan complete'),
+    h('p', {}, before ? `Day 1 is ${shown.w}, ${fmt(plan.start)}` : s
+      ? [phaseAt(plan, t).name, `Day ${s.n} of ${plan.days.length}`, done && s.w, s.min && s.min + ' min', s.opt && 'optional'].filter(Boolean).join(' · ')
+      : 'Keep logging whatever you do.'),
+    s ? h('div', { class: 'bar' }, h('i', { style: `width:${(s.n / plan.days.length) * 100}%` })) : '',
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', onclick: () => openSheet(t) }, mine ? '✏️ Edit today' : before ? '💪 Log a warm-up' : isRest(s) ? '😴 Log today' : '💪 I did it!'),
+      video && h('a', { class: 'btn alt', href: video, target: '_blank', rel: 'noopener' }, before ? '▶ Peek at Day 1' : '▶ Play video')));
+
+  const st = stats(me(), plan);
+  $('tiles').replaceChildren(...[['🔥', st.streak, 'streak'], ['✅', st.week, 'this week'], ['⏱️', st.min, 'minutes']]
+    .map(([i, n, l]) => h('div', { class: 'tile' }, h('b', {}, `${i} ${n}`), l)));
+
+  const all = Object.values(members).sort((a, b) => a.name.localeCompare(b.name)), is = (m, x) => m.days[t]?.status === x;
+  $('done-h').textContent = `Done today: ${all.filter((m) => is(m, 'done')).length} of ${all.length}`;
+  $('crew').replaceChildren(...all.map((m) => h('div', {},
+    h('span', { class: 'av' + (is(m, 'done') ? ' done' : '') }, m.icon,
+      is(m, 'done') ? h('i', { role: 'img', 'aria-label': 'done' }, '✅') : is(m, 'rest') && h('i', { role: 'img', 'aria-label': 'resting' }, '😴')),
+    m.name)));
+  const n = planDay(plan, key(add(new Date(), 1)));
+  show('next', !!n && !before);
+  if (n) $('next').replaceChildren(h('b', {}, 'Tomorrow: '), `${iconFor(n.w)} ${n.w}${n.opt ? ' (optional)' : ''}`);
+}
+
+/* ---------- calendar ---------- */
+const shiftMonth = (n) => { month = new Date(month.getFullYear(), month.getMonth() + n, 1); render(); };
+$('cal-prev').onclick = () => shiftMonth(-1);
+$('cal-next').onclick = () => shiftMonth(1);
+$('cal-now').onclick = () => { month = new Date(); render(); };
+$('cal-key').append('Squares show how hard it felt:', ...EFFORT.map((e) => h('span', {}, h('i', { style: 'background:' + e.color }), e.name)));
+function calDay(k) {
+  const s = planDay(plan, k), e = me().days[k], items = e?.items || [], done = e?.status === 'done';
+  let icon = '', name = '';
+  if (e?.status === 'missed') [icon, name] = ['🙈', 'Missed'];
+  else if (items.length) [icon, name] = [iconFor(items[0].w), items.map((x) => x.w + (x.min ? ` ${x.min}m` : '')).join(', ')];
+  else if (e?.status === 'rest') [icon, name] = ['😴', 'Rest'];
+  else if (s) [icon, name] = [iconFor(s.w), s.w + (s.opt ? ' (optional)' : '')];
+  const n = Object.values(members).filter((x) => x.days[k]?.status === 'done').length;
+  const c = s && !isRest(s) ? phaseAt(plan, k).color : null;
+  const starts = plan.phases.find((p) => daysBetween(plan.start, k) === p.start), wt = weights[k];
+  return h('button', {
+    class: `day${isRest(s) ? ' rest' : ''}${k === today() ? ' today' : ''}`,
+    style: (c ? `background:color-mix(in srgb,${c} ${done ? 60 : 20}%,var(--bg));` : '') + (done ? `border-color:${c || 'var(--ink)'}` : ''),
+    'aria-label': fmt(k, { weekday: 'long', month: 'long', day: 'numeric' }) + (name ? ', ' + name : '') + (e ? ', you logged ' + e.status : ''),
+    onclick: () => openSheet(k),
+  },
+  h('span', { class: 'n' }, parse(k).getDate() + (done ? ' ✓' : ''), wt && h('span', { class: 'wt', title: signed(weightSummary(weights, plan).diff(k)) + ' lb' }, wt.lb.toFixed(1) + ' lb')),
+  h('span', { class: 'em' }, icon),
+  starts && h('span', { class: 'tx meta' }, starts.name + ' starts'),
+  h('span', { class: 'tx' }, name),
+  h('span', { class: 'sq' }, ...items.filter((x) => x.effort).map((x) => h('i', { style: 'background:' + effort(x.effort).color })), n > 0 && h('span', { class: 'tx' }, n + ' done')));
+}
+function renderCal() {
+  month ||= today() < plan.start ? parse(plan.start) : new Date();
+  const y = month.getFullYear(), m = month.getMonth(), first = new Date(y, m, 1);
+  $('cal-h').textContent = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  $('cal-lead').textContent = 'Tap a day to log it. ' + (plan.note || '');
+  $('month').replaceChildren(
+    ...['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => h('div', { class: 'dow' }, d)),
+    ...Array.from({ length: (first.getDay() + 6) % 7 }, () => h('div')),
+    ...Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => calDay(key(new Date(y, m, i + 1)))));
+}
+
+/* ---------- group ---------- */
+$('wk-prev').onclick = () => { weekOff--; render(); };
+$('wk-next').onclick = () => { weekOff++; render(); };
+$('wk-now').onclick = () => { weekOff = 0; render(); };
+function describe(e) {
+  if (e.status === 'missed') return 'missed it';
+  const what = e.items.map((x) => x.w + (x.min ? ` (${x.min} min)` : '') + (x.effort ? ' ' + effort(x.effort).face : '')).join(' + ');
+  return e.status === 'done' ? 'did ' + what : 'took a rest day' + (what && ', plus ' + what);
+}
+function renderGroup() {
+  const { uid } = user, t = today();
+  const rows = Object.entries(members).map(([id, m]) => ({ id, m, s: stats(m, plan) }))
+    .sort((a, b) => b.s.week - a.s.week || b.s.streak - a.s.streak || b.s.total - a.s.total);
+  $('board').replaceChildren(...rows.map(({ id, m, s }, i) => h('li', { class: id === uid ? 'me' : null },
+    h('span', { class: 'rank' }, (s.week && ['🥇', '🥈', '🥉'][i]) || String(i + 1)),
+    h('span', { class: 'ic' }, m.icon),
+    h('div', {}, h('b', {}, m.name + (id === uid ? ' (you)' : '')), h('div', { class: 'meta' },
+      [`🔥 ${s.streak}`, plural(s.total, 'workout'), s.min + ' min', typeof m.chg === 'number' && `⚖️ ${signed(m.chg)} lb`].filter(Boolean).join(' · '))),
+    h('div', { class: 'score' }, String(s.week), h('small', {}, 'this week')))));
+
+  const m0 = add(monday(new Date()), weekOff * 7), ks = [...Array(7)].map((_, i) => key(add(m0, i)));
+  $('wk-h').textContent = weekOff ? 'Week of ' + fmt(ks[0], { month: 'short', day: 'numeric' }) : 'This week';
+  $('week').replaceChildren(
+    h('tr', {}, h('th'), ...ks.map((k) => h('th', { style: k === t ? 'color:var(--ink);font-weight:700' : null }, fmt(k, { weekday: 'short' }), h('br'), String(parse(k).getDate())))),
+    h('tr', {}, h('td', {}, 'Plan'), ...ks.map((k) => { const s = planDay(plan, k); return h('td', { class: 'plan', title: s?.w }, s ? iconFor(s.w) : ''); })),
+    ...rows.map(({ m }) => h('tr', {}, h('td', {}, `${m.icon} ${m.name}`), ...ks.map((k) => {
+      const e = m.days[k], min = e?.items.reduce((a, x) => a + (x.min || 0), 0);
+      return h('td', {}, h('span', { class: 'cell' + (e?.status === 'done' ? ' y' : ''), title: e && describe(e) },
+        !e ? '' : e.status === 'done' ? String(min || '✓') : e.status === 'rest' ? '😴' : '🙈'));
+    }))));
+
+  const feed = Object.entries(members)
+    .flatMap(([id, m]) => Object.entries(m.days).filter(([, e]) => e.status !== 'missed').map(([k, e]) => ({ id, m, k, e })))
+    .sort((a, b) => b.e.at.localeCompare(a.e.at)).slice(0, 30);
+  $('feed').replaceChildren(...feed.map(({ id, m, k, e }) => {
+    const got = Object.values(cheers).filter((c) => c.to === id && c.day === k), mine = got.some((c) => c.from === uid);
+    return h('li', {}, h('span', { class: 'ic' }, m.icon),
+      h('div', { class: 'body' }, h('b', {}, m.name), ' ' + describe(e), h('div', { class: 'meta' }, fmt(k) + (e.note ? ` · “${e.note}”` : ''))),
+      h('button', {
+        class: 'btn small five', disabled: id === uid, 'aria-pressed': String(mine),
+        'aria-label': `High-five ${m.name}, ${got.length} so far`,
+        title: got.map((c) => members[c.from]?.name).filter(Boolean).join(', ') || 'High-five!',
+        onclick: () => cheer(id, k, mine),
+      }, '🙌', got.length > 0 && String(got.length)));
+  }));
+  if (!feed.length) $('feed').append(h('li', { class: 'empty' }, 'No check-ins yet. Go first! 🏁'));
+}
+async function cheer(to, day, undo) {
+  const ref = db.doc(`cheers/${to}_${day}_${user.uid}`);
+  try { await (undo ? ref.delete() : ref.set({ to, day, from: user.uid })); } catch { toast('That didn’t go through. Try again.'); }
+}
+
+/* ---------- me ---------- */
+function renderMe() {
+  const m = me(), s = stats(m, plan), b = badges(m, plan), w = weightSummary(weights, plan);
+  $('me-head').replaceChildren(
+    h('div', { class: 'ic' }, m.icon),
+    h('div', {}, h('h2', {}, m.name), h('p', { class: 'lead' }, `${plural(s.total, 'workout')} · ${s.min} min · ${plural(b.filter((x) => x.got).length, 'badge')}`)),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn small', onclick: () => { editing = true; render(); } }, '✏️ Edit'),
+      h('button', { class: 'btn small', onclick: logOut }, 'Log out')));
+  $('badges').replaceChildren(...b.map((x) => h('div', { class: 'badge' + (x.got ? '' : ' no') }, h('span', {}, x.icon), h('b', {}, x.name), x.got ? 'Earned!' : x.how)));
+  if (!w) $('weight').replaceChildren(h('p', { class: 'empty' }, 'Add a weight when you log a day to start tracking.'));
+  else {
+    $('weight').replaceChildren(
+      h('div', { class: 'tiles' }, ...[['Start', w.base.toFixed(1)], ['Latest', w.latest.toFixed(1)], ['Change', signed(w.change)]]
+        .map(([l, v]) => h('div', { class: 'tile' }, h('b', {}, v), l + ' (lb)'))),
+      h('ul', { class: 'feed', style: 'margin-top:8px' }, ...w.keys.toReversed().map((k) => h('li', {},
+        h('div', { class: 'body' }, h('b', {}, weights[k].lb.toFixed(1) + ' lb'), h('div', { class: 'meta' }, fmt(k))),
+        armedDelete(h('button', { class: 'link' }), 'Delete', () => db.doc(`weights/${user.uid}/days/${k}`).delete())))));
+  }
+  const ks = Object.keys(m.days).sort().reverse();
+  $('mylog').replaceChildren(...ks.map((k) => {
+    const e = m.days[k];
+    return h('li', {}, h('span', { class: 'ic' }, e.status === 'missed' ? '🙈' : iconFor(e.items[0]?.w || 'Rest')),
+      h('div', { class: 'body' }, h('b', {}, fmt(k)), ' ' + describe(e), e.note && h('div', { class: 'meta' }, e.note)),
+      h('button', { class: 'btn small', onclick: () => openSheet(k) }, 'Edit'));
+  }));
+  if (!ks.length) $('mylog').append(h('li', { class: 'empty' }, 'Nothing logged yet.'));
+}
+// A delete button that asks once before acting.
+function armedDelete(b, label, act) {
+  let armed = false;
+  b.textContent = label;
+  b.onclick = async () => {
+    if (!armed) { armed = true; b.textContent = 'Delete for good?'; return; }
+    try { await act(); } catch { toast('That wasn’t deleted. Try again.'); }
+  };
+  return b;
+}
+
+/* ---------- log sheet ---------- */
+let rowId = 0;
+function addItem(x = {}) {
+  const n = ++rowId, known = Object.values(WORKOUTS).flat();
+  const sel = h('select', { 'aria-label': 'Workout' }, h('option', { value: '' }, 'Pick a workout'),
+    ...Object.entries(WORKOUTS).map(([g, ws]) => h('optgroup', { label: g }, ...ws.map((w) => h('option', { value: w }, `${iconFor(w)} ${w}`)))),
+    x.w && !known.includes(x.w) && h('option', { value: x.w }, x.w));
+  sel.value = x.w || '';
+  const link = h('a', { target: '_blank', rel: 'noopener', class: 'meta' }, '▶ Video');
+  const sync = () => { const v = videoFor(sel.value, plan); link.hidden = !v; if (v) link.href = v; };
+  sel.onchange = sync; sync();
+  const row = h('div', { class: 'item' },
+    h('div', { class: 'top' }, sel, h('label', {}, h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 600, placeholder: 'Min', value: x.min, 'aria-label': 'Minutes' }))),
+    h('div', { class: 'faces', role: 'radiogroup', 'aria-label': 'How hard was it?' }, ...EFFORT.map((e) => h('label', { style: '--c:' + e.color },
+      h('input', { type: 'radio', name: 'ef' + n, value: e.v, checked: x.effort === e.v }), h('span', {}, e.face), e.name))),
+    h('div', { class: 'row between' }, link, h('button', { type: 'button', class: 'link', onclick: () => row.remove() }, 'Remove')));
+  $('l-items').append(row);
+  return sel;
+}
+const readItems = () => [...document.querySelectorAll('.item')].map((r) => {
+  const min = Math.round(+r.querySelector('input[type=number]').value);
+  return { w: r.querySelector('select').value, min: min > 0 ? Math.min(min, 600) : null, effort: +r.querySelector('input:checked')?.value || null };
+}).filter((x) => x.w);
+const status = () => document.querySelector('[name=st]:checked').value;
+function openSheet(k) {
+  const e = me().days[k], s = planDay(plan, k), st = e?.status || (isRest(s) ? 'rest' : 'done');
+  $('l-date').value = k; $('l-items').replaceChildren(); say('l-msg');
+  document.querySelectorAll('[name=st]').forEach((r) => { r.checked = r.value === st; });
+  if (e) e.items.forEach((x) => addItem(x));
+  else if (st === 'done') addItem(s ? { w: s.w, min: s.min } : {});
+  $('l-note').value = e?.note || ''; $('l-lb').value = weights[k]?.lb ?? '';
+  show('l-work', st !== 'missed'); show('l-del', !!e);
+  armedDelete($('l-del'), 'Delete this entry', async () => { await saveMember((d) => { delete d.days[k]; }); $('sheet').close(); toast('Deleted.'); });
+  if (!$('sheet').open) $('sheet').showModal();
+}
+$('sheet-x').onclick = () => $('sheet').close();
+$('sheet').onclick = (e) => { if (e.target === $('sheet')) $('sheet').close(); };
+$('l-date').onchange = () => { if ($('l-date').value) openSheet($('l-date').value); };
+$('l-status').onchange = () => { show('l-work', status() !== 'missed'); if (status() === 'done' && !document.querySelector('.item')) addItem(); };
+$('l-add').onclick = () => addItem().focus();
+const CHEERS = { done: ['Boom! 💥', 'Crushed it! 💪', 'Sweat well spent! 💦', 'That’s the way! 🔥'], rest: ['Rest up. 😴'], missed: ['Tomorrow’s a new day. 🌅'] };
+$('log-form').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const k = $('l-date').value, st = status(), items = st === 'missed' ? [] : readItems();
+  const lbText = $('l-lb').value, lb = Math.round(+lbText * 10) / 10, note = $('l-note').value.trim() || null;
+  const problem = !/^\d{4}-\d\d-\d\d$/.test(k) ? 'Pick a date.' : st === 'done' && !items.length ? 'Pick the workout you did.'
+    : lbText && !(lb >= 60 && lb <= 500) ? 'Weight should be between 60 and 500 lb.' : '';
+  say('l-msg', problem, true);
+  if (problem) return;
+  $('l-save').disabled = true;
+  try {
+    const had = badges(me(), plan).filter((b) => b.got).map((b) => b.name);
+    if (lbText) await db.doc(`weights/${user.uid}/days/${k}`).set({ lb, at: new Date().toISOString() });
+    const saved = await saveMember((d) => { d.days[k] = { status: st, items, note, at: new Date().toISOString() }; });
+    $('sheet').close();
+    const won = badges(saved, plan).filter((b) => b.got && !had.includes(b.name)), say1 = CHEERS[st];
+    if (st === 'done') confetti();
+    toast(won.length ? `New badge: ${won.map((b) => `${b.icon} ${b.name}`).join(', ')}!` : say1[Math.floor(Math.random() * say1.length)]);
+  } catch { say('l-msg', 'That wasn’t saved. Check your connection and try again.', true); } finally { $('l-save').disabled = false; }
+};
+
+/* ---------- fun ---------- */
+let toastTimer;
+function toast(text) {
+  clearTimeout(toastTimer);
+  $('toast').textContent = text; show('toast', true);
+  toastTimer = setTimeout(() => show('toast', false), 4000);
+}
+function confetti() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const c = $('confetti'), g = c.getContext('2d'), t0 = performance.now(), rnd = (a, b) => a + Math.random() * (b - a);
+  c.hidden = false; c.width = innerWidth; c.height = innerHeight;
+  const bits = Array.from({ length: 130 }, () => ({ x: c.width / 2, y: c.height * 0.6, vx: rnd(-8, 8), vy: rnd(-20, -6), r: rnd(5, 11), a: rnd(0, 6), c: EFFORT[Math.floor(rnd(0, 5))].color }));
+  const frame = (t) => {
+    g.clearRect(0, 0, c.width, c.height);
+    for (const b of bits) {
+      b.x += b.vx; b.y += b.vy; b.vy += 0.4; b.a += 0.15;
+      g.save(); g.translate(b.x, b.y); g.rotate(b.a); g.fillStyle = b.c; g.fillRect(-b.r, -b.r / 2, b.r * 2, b.r); g.restore();
+    }
+    if (t - t0 < 2200) requestAnimationFrame(frame); else c.hidden = true;
+  };
+  requestAnimationFrame(frame);
+}
+
+/* ---------- data ---------- */
+let chain = Promise.resolve();
+// Read, change, write, one at a time, so quick saves don't overwrite each other.
+function saveMember(change) {
+  const ref = db.doc('members/' + user.uid);
+  const p = chain.then(async () => {
+    const snap = await ref.get();
+    if (!snap.exists) throw new Error('not a member');
+    const d = structuredClone(snap.data());
+    change(d);
+    await ref.set(d);
+    return d;
+  });
+  chain = p.catch(() => {});
+  return p;
+}
+let subs = [], weightsReady = false;
+// The group sees only the change since Day 1, stored on the member; keep it in step with the private weigh-ins.
+function syncChange() {
+  if (!me() || !weightsReady) return;
+  const c = weightSummary(weights, plan)?.change ?? null;
+  if ((me().chg ?? null) !== c) saveMember((d) => { if (c == null) delete d.chg; else d.chg = c; }).catch(() => {});
+}
+function stopWatching() { subs.forEach((f) => f()); subs = []; }
+const loadFailed = () => { failed = 'The group couldn’t be loaded. Check your connection and reload.'; render(); };
+function watchGroup() {
+  if (subs.length) return;
+  joined = true;
+  const watch = (path, set) => subs.push(db.collection(path).onSnapshot((s) => {
+    set(Object.fromEntries(s.docs.map((d) => [d.id, d.data()])));
+    render(); syncChange();
+  }, loadFailed));
+  watch('members', (x) => { members = x; loaded = true; });
+  watch(`weights/${user.uid}/days`, (x) => { weights = x; weightsReady = true; });
+  watch('cheers', (x) => { cheers = x; });
+}
+async function onUser(u) {
+  stopWatching();
+  user = u; failed = ''; tab = 'today';
+  authed = joined = loaded = weightsReady = editing = false;
+  members = {}; weights = {}; cheers = {};
+  render();
+  if (u) {
+    try {
+      const yes = await backend.isJoined(u.uid);
+      if (user !== u) return;
+      if (yes) watchGroup();
+    } catch { if (user === u) loadFailed(); return; }
+  }
+  authed = true; render();
+}
+
+try {
+  const [p, b] = await Promise.all([fetch('data/plan.json', { cache: 'no-cache' }).then((r) => r.json()), createBackend()]);
+  plan = p; backend = b; db = b.db;
+  show('preview', b.preview);
+  b.onUser(onUser);
+} catch (e) {
+  console.error(e);
+  failed = 'The app couldn’t start. Check your connection and reload.'; render();
+}

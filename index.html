@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>T25 group challenge</title>
+<meta name="description" content="Group workout challenge: schedule, check-ins and leaderboard.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ff4f3a">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,600..900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="preview" id="preview" hidden>Preview mode: the database isn’t connected yet. Any email works, and entries stay in this browser.</div>
+
+<main id="v-loading" class="gate"><div class="bounce" aria-hidden="true">🏋️</div><p id="loading-msg" role="status">Warming up…</p></main>
+
+<main id="v-auth" class="gate" hidden>
+  <div class="parade" aria-hidden="true"><span>💪</span><span>🔥</span><span>🏃</span><span>🥵</span><span>🏆</span></div>
+  <h1>T25 group challenge</h1>
+  <form id="auth-form" class="card" novalidate>
+    <h2 id="auth-h">Log in</h2>
+    <label>Email<input id="a-email" type="email" autocomplete="email"></label>
+    <label>Password<input id="a-pass" type="password" autocomplete="current-password"></label>
+    <button class="btn go" id="auth-go">Log in</button>
+    <p class="msg" id="auth-msg" role="status" hidden></p>
+    <div class="row between">
+      <button class="link" type="button" id="auth-swap">New here? Create an account</button>
+      <button class="link" type="button" id="auth-reset">Forgot password?</button>
+    </div>
+  </form>
+</main>
+
+<main id="v-profile" class="gate" hidden>
+  <form id="profile-form" class="card" novalidate>
+    <h2 id="profile-h">Set up your profile</h2>
+    <div class="face" id="p-face" aria-hidden="true">💪</div>
+    <label>Display name<input id="p-name" maxlength="30" autocomplete="nickname" placeholder="What the group will see"></label>
+    <fieldset><legend>Pick your icon</legend><div class="icons" id="p-icons"></div></fieldset>
+    <label id="p-code-box">Group code<input id="p-code" maxlength="60" autocomplete="off" autocapitalize="none" placeholder="From the organiser"></label>
+    <button class="btn go" id="profile-go">Join the group</button>
+    <p class="msg" id="profile-msg" role="status" hidden></p>
+    <div class="row between">
+      <button class="link" type="button" id="profile-cancel">Cancel</button>
+      <button class="link" type="button" id="profile-out">Log out</button>
+    </div>
+  </form>
+</main>
+
+<div id="v-app" hidden>
+  <main class="wrap">
+    <section id="tab-today">
+      <div class="hero" id="hero"></div>
+      <div class="tiles" id="tiles"></div>
+      <h2 id="done-h">Done today</h2>
+      <div class="crew" id="crew"></div>
+      <div class="card" id="next"></div>
+    </section>
+
+    <section id="tab-cal" hidden>
+      <div class="row between"><h2 id="cal-h"></h2>
+        <div class="row"><button class="btn small" id="cal-prev" aria-label="Previous month">‹</button><button class="btn small" id="cal-now">Today</button><button class="btn small" id="cal-next" aria-label="Next month">›</button></div></div>
+      <p class="lead" id="cal-lead"></p>
+      <div class="month" id="month"></div>
+      <p class="key" id="cal-key"></p>
+    </section>
+
+    <section id="tab-group" hidden>
+      <h2>Leaderboard</h2>
+      <p class="lead">Ranked by workouts this week.</p>
+      <ol class="board" id="board"></ol>
+      <div class="row between"><h2 id="wk-h"></h2>
+        <div class="row"><button class="btn small" id="wk-prev" aria-label="Previous week">‹</button><button class="btn small" id="wk-now">This week</button><button class="btn small" id="wk-next" aria-label="Next week">›</button></div></div>
+      <div class="scroll"><table class="week" id="week"></table></div>
+      <h2>Latest check-ins</h2>
+      <ul class="feed" id="feed"></ul>
+    </section>
+
+    <section id="tab-me" hidden>
+      <div class="card mehead" id="me-head"></div>
+      <h2>Badges</h2>
+      <div class="badges" id="badges"></div>
+      <h2>Your weight 🔒</h2>
+      <p class="lead">Only you can see your weigh-ins. The group sees only your change since Day 1.</p>
+      <div id="weight"></div>
+      <h2>Your log</h2>
+      <ul class="feed" id="mylog"></ul>
+    </section>
+  </main>
+  <nav class="tabs" aria-label="Main">
+    <button data-tab="today"><span>🔥</span>Today</button>
+    <button data-tab="cal"><span>📅</span>Calendar</button>
+    <button data-tab="group"><span>🏆</span>Group</button>
+    <button data-tab="me"><span id="nav-me">🙂</span>Me</button>
+  </nav>
+</div>
+
+<dialog id="sheet" aria-labelledby="sheet-h">
+  <form id="log-form" novalidate>
+    <div class="row between"><h2 id="sheet-h">Log it</h2><button class="btn small" type="button" id="sheet-x" aria-label="Close">✕</button></div>
+    <label>Date<input id="l-date" type="date" min="2026-01-01" max="2035-12-31"></label>
+    <fieldset id="l-status"><legend>How did it go?</legend><div class="seg">
+      <label><input type="radio" name="st" value="done"><span>💪 Did it</span></label>
+      <label><input type="radio" name="st" value="rest"><span>😴 Rest</span></label>
+      <label><input type="radio" name="st" value="missed"><span>🙈 Missed</span></label>
+    </div></fieldset>
+    <div id="l-work"><div id="l-items"></div><button type="button" class="btn" id="l-add">+ Add a workout or walk</button></div>
+    <label>Note for the group<input id="l-note" maxlength="160" placeholder="Legs on fire…"></label>
+    <label>Weight in lb, private 🔒<input id="l-lb" type="number" inputmode="decimal" min="60" max="500" step="0.1" placeholder="Optional"></label>
+    <button class="btn go" id="l-save">Save</button>
+    <p class="msg bad" id="l-msg" role="alert" hidden></p>
+    <button class="link" type="button" id="l-del">Delete this entry</button>
+  </form>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<canvas id="confetti" aria-hidden="true" hidden></canvas>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
