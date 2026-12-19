@@ -24,7 +24,7 @@ function render() {
     screen = next;
     ['loading', 'auth', 'profile', 'app'].forEach((v) => show('v-' + v, v === next));
     if (next === 'profile') openProfile();
-    if (next !== 'app') ['sheet', 'talk'].forEach((d) => { if ($(d).open) $(d).close(); });
+    if (next !== 'app') ['sheet', 'talk', 'peek'].forEach((d) => { if ($(d).open) $(d).close(); });
     scrollTo(0, 0);
   }
   if (!plan) return;
@@ -182,7 +182,7 @@ function renderCal() {
   month ||= today() < plan.start ? parse(plan.start) : new Date();
   const y = month.getFullYear(), m = month.getMonth(), first = new Date(y, m, 1);
   $('cal-h').textContent = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-  $('cal-lead').textContent = 'Tap a day to log it. ' + (plan.note || '');
+  $('cal-lead').textContent = 'Tap a day to log it, or a day ahead to see its video. ' + (plan.note || '');
   $('month').replaceChildren(
     ...['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => h('div', { class: 'dow' }, d)),
     ...Array.from({ length: (first.getDay() + 6) % 7 }, () => h('div')),
@@ -403,12 +403,24 @@ const readItems = () => [...document.querySelectorAll('.item')].map((r) => {
   return item;
 }).filter((x) => x.w);
 const status = () => document.querySelector('[name=st]:checked').value;
+// A day ahead: what's planned, and its video.
+function openPeek(k, s) {
+  const v = s && videoFor(s.w, plan);
+  $('peek-body').replaceChildren(
+    h('div', { class: 'face', 'aria-hidden': 'true' }, s ? iconFor(s.w) : '📅'),
+    h('h2', { id: 'peek-h' }, s ? s.w : 'Nothing planned'),
+    h('p', { class: 'lead' }, [fmt(k, { weekday: 'long', month: 'long', day: 'numeric' }), s && phaseAt(plan, k).name, s?.min && s.min + ' min', s?.opt && 'optional'].filter(Boolean).join(' · ')),
+    v ? h('a', { class: 'btn go', href: v, target: '_blank', rel: 'noopener' }, '▶ Play video') : '',
+    h('p', { class: 'meta' }, isRest(s) ? 'Enjoy the day off.' : 'You can log it when the day comes.'));
+  $('peek').showModal();
+}
+$('peek-x').onclick = () => $('peek').close();
+$('peek').onclick = (e) => { if (e.target === $('peek')) $('peek').close(); };
 function openSheet(k) {
   const e = me().days[k], s = planDay(plan, k);
   // Days ahead can't be logged. An entry already there can still be opened, to delete it.
   if (k > today() && !e) {
-    toast(`${s ? `${iconFor(s.w)} ${s.w} is on ${fmt(k)}. ` : ''}You can log it when the day comes.`);
-    if ($('sheet').open) $('l-date').value = today();
+    if ($('sheet').open) { $('l-date').value = today(); toast('You can log that day when it comes.'); } else openPeek(k, s);
     return;
   }
   $('l-date').max = today();
