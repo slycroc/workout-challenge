@@ -28,8 +28,15 @@ export const EFFORT = [
 ];
 export const effort = (v) => EFFORT.find((e) => e.v === v);
 
-export const AVATARS = ['💪', '🔥', '⚡', '🚀', '🦄', '🐯', '🦁', '🐻', '🐼', '🦊', '🐸', '🐙',
-  '🦖', '🦈', '🐝', '🦋', '🥑', '🍕', '🌶️', '🍩', '🤖', '👽', '👑', '🎸'];
+// Profile icons and their disc colours.
+export const AVATARS = {
+  'dumbbell': '#334155', 'flame': '#b4451f', 'zap': '#8a6100', 'mountain-snow': '#3f6212',
+  'anchor': '#1e4e79', 'compass': '#0f5f63', 'shield': '#44403c', 'swords': '#7f1d1d',
+  'target': '#9f1239', 'trophy': '#7a5200', 'crown': '#5b3a8c', 'gem': '#155e75',
+  'rocket': '#3730a3', 'bike': '#166534', 'footprints': '#6b4423', 'waves': '#075985',
+  'wind': '#475569', 'sun': '#a04a00', 'moon': '#312e81', 'star': '#854d0e',
+  'tree-pine': '#14532d', 'coffee': '#5c3a21', 'guitar': '#86320f', 'activity': '#9d174d',
+};
 
 const DM = 'https://www.dailymotion.com/';
 const VIDEOS = {

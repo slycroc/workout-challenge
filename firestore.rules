@@ -26,7 +26,7 @@ service cloud.firestore {
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 30
         && request.resource.data.icon is string
-        && request.resource.data.icon.size() <= 8
+        && request.resource.data.icon.size() <= 20
         && request.resource.data.days is map
         && request.resource.data.get('chg', 0) is number;
     }

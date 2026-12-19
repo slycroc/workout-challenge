@@ -1,5 +1,6 @@
 import { createBackend } from './backend.js';
 import { WORKOUTS, EFFORT, AVATARS, effort, iconFor, videoFor } from './workouts.js';
+import { icon } from './icons.js';
 import { key, parse, add, today, monday, fmt, daysBetween, isRest, planDay, phaseAt, stats, badges, weightSummary, signed } from './stats.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,6 +18,7 @@ function h(tag, props = {}, ...kids) {
 }
 const show = (id, on) => { $(id).hidden = !on; };
 const say = (id, text, bad) => { const m = $(id); m.hidden = !text; m.textContent = text || ''; m.classList.toggle('bad', !!bad); };
+const avatar = (name) => h('span', { class: 'disc', style: `background:${AVATARS[name] || AVATARS.dumbbell}` }, icon(name));
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 let backend, db, plan = null;
@@ -41,7 +43,7 @@ function render() {
   const t = today();
   document.documentElement.style.setProperty('--hot', phaseAt(plan, t).color);
   if (screen !== 'app') return;
-  $('nav-me').textContent = me().icon;
+  $('nav-me').replaceChildren(avatar(me().icon));
   document.querySelectorAll('.tabs button').forEach((b) => {
     const on = b.dataset.tab === tab;
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
@@ -92,15 +94,16 @@ function logOut() { stopWatching(); backend.signOut(); }
 /* ---------- profile ---------- */
 const invite = new URLSearchParams(location.hash.slice(1)).get('join') || '';
 if (invite) setAuthMode(true);
-$('p-icons').append(...AVATARS.map((a) => h('label', {}, h('input', { type: 'radio', name: 'icon', value: a, 'aria-label': a }), h('span', {}, a))));
-$('p-icons').onchange = (e) => { $('p-face').textContent = e.target.value; };
+$('p-icons').append(...Object.keys(AVATARS).map((a) => h('label', {}, h('input', { type: 'radio', name: 'icon', value: a, 'aria-label': a.replace('-', ' ') }), h('span', {}, avatar(a)))));
+$('p-icons').onchange = (e) => { $('p-face').replaceChildren(avatar(e.target.value)); };
 function openProfile() {
-  const m = me(), icon = m?.icon || AVATARS[Math.floor(Math.random() * AVATARS.length)];
+  const m = me(), names = Object.keys(AVATARS);
+  const pick = names.includes(m?.icon) ? m.icon : names[Math.floor(Math.random() * names.length)];
   $('profile-h').textContent = m ? 'Edit your profile' : 'Set up your profile';
   $('profile-go').textContent = m ? 'Save' : 'Join the group';
   $('p-name').value = m?.name || '';
-  $('p-face').textContent = icon;
-  document.querySelectorAll('[name=icon]').forEach((r) => { r.checked = r.value === icon; });
+  $('p-face').replaceChildren(avatar(pick));
+  document.querySelectorAll('[name=icon]').forEach((r) => { r.checked = r.value === pick; });
   $('p-code').value = invite;
   show('p-code-box', !joined && !backend.preview); show('profile-cancel', !!m); say('profile-msg');
 }
@@ -108,14 +111,14 @@ $('profile-cancel').onclick = () => { editing = false; render(); };
 $('profile-out').onclick = logOut;
 $('profile-form').onsubmit = async (ev) => {
   ev.preventDefault();
-  const name = $('p-name').value.trim(), icon = document.querySelector('[name=icon]:checked').value;
+  const name = $('p-name').value.trim(), pick = document.querySelector('[name=icon]:checked').value;
   if (!name) { say('profile-msg', 'Type a display name.', true); return; }
   $('profile-go').disabled = true; say('profile-msg');
   try {
-    if (me()) await saveMember((d) => { d.name = name; d.icon = icon; });
+    if (me()) await saveMember((d) => { d.name = name; d.icon = pick; });
     else {
       if (!joined) await backend.joinGroup(user.uid, $('p-code').value.trim());
-      await db.doc('members/' + user.uid).set({ name, icon, joined: new Date().toISOString(), days: {} });
+      await db.doc('members/' + user.uid).set({ name, icon: pick, joined: new Date().toISOString(), days: {} });
       watchGroup(); confetti();
     }
     editing = false; render();
@@ -147,7 +150,7 @@ function renderToday() {
   const all = Object.values(members).sort((a, b) => a.name.localeCompare(b.name)), is = (m, x) => m.days[t]?.status === x;
   $('done-h').textContent = `Done today: ${all.filter((m) => is(m, 'done')).length} of ${all.length}`;
   $('crew').replaceChildren(...all.map((m) => h('div', {},
-    h('span', { class: 'av' + (is(m, 'done') ? ' done' : '') }, m.icon,
+    h('span', { class: 'av' + (is(m, 'done') ? ' done' : '') }, avatar(m.icon),
       is(m, 'done') ? h('i', { role: 'img', 'aria-label': 'done' }, '✅') : is(m, 'rest') && h('i', { role: 'img', 'aria-label': 'resting' }, '😴')),
     m.name)));
   const n = planDay(plan, key(add(new Date(), 1)));
@@ -209,7 +212,7 @@ function renderGroup() {
     .sort((a, b) => b.s.week - a.s.week || b.s.streak - a.s.streak || b.s.total - a.s.total);
   $('board').replaceChildren(...rows.map(({ id, m, s }, i) => h('li', { class: id === uid ? 'me' : null },
     h('span', { class: 'rank' }, (s.week && ['🥇', '🥈', '🥉'][i]) || String(i + 1)),
-    h('span', { class: 'ic' }, m.icon),
+    h('span', { class: 'ic' }, avatar(m.icon)),
     h('div', {}, h('b', {}, m.name + (id === uid ? ' (you)' : '')), h('div', { class: 'meta' },
       [`🔥 ${s.streak}`, plural(s.total, 'workout'), s.min + ' min', typeof m.chg === 'number' && `⚖️ ${signed(m.chg)} lb`].filter(Boolean).join(' · '))),
     h('div', { class: 'score' }, String(s.week), h('small', {}, 'this week')))));
@@ -219,7 +222,7 @@ function renderGroup() {
   $('week').replaceChildren(
     h('tr', {}, h('th'), ...ks.map((k) => h('th', { style: k === t ? 'color:var(--ink);font-weight:700' : null }, fmt(k, { weekday: 'short' }), h('br'), String(parse(k).getDate())))),
     h('tr', {}, h('td', {}, 'Plan'), ...ks.map((k) => { const s = planDay(plan, k); return h('td', { class: 'plan', title: s?.w }, s ? iconFor(s.w) : ''); })),
-    ...rows.map(({ m }) => h('tr', {}, h('td', {}, `${m.icon} ${m.name}`), ...ks.map((k) => {
+    ...rows.map(({ m }) => h('tr', {}, h('td', {}, avatar(m.icon), m.name), ...ks.map((k) => {
       const e = m.days[k], min = e?.items.reduce((a, x) => a + (x.min || 0), 0);
       return h('td', {}, h('span', { class: 'cell' + (e?.status === 'done' ? ' y' : ''), title: e && describe(e) },
         !e ? '' : e.status === 'done' ? String(min || '✓') : e.status === 'rest' ? '😴' : '🙈'));
@@ -230,7 +233,7 @@ function renderGroup() {
     .sort((a, b) => b.e.at.localeCompare(a.e.at)).slice(0, 30);
   $('feed').replaceChildren(...feed.map(({ id, m, k, e }) => {
     const got = Object.values(cheers).filter((c) => c.to === id && c.day === k), mine = got.some((c) => c.from === uid);
-    return h('li', {}, h('span', { class: 'ic' }, m.icon),
+    return h('li', {}, h('span', { class: 'ic' }, avatar(m.icon)),
       h('div', { class: 'body' }, h('b', {}, m.name), ' ' + describe(e), h('div', { class: 'meta' }, fmt(k) + (e.note ? ` · “${e.note}”` : ''))),
       h('button', {
         class: 'btn small five', disabled: id === uid, 'aria-pressed': String(mine),
@@ -250,7 +253,7 @@ async function cheer(to, day, undo) {
 function renderMe() {
   const m = me(), s = stats(m, plan), b = badges(m, plan), w = weightSummary(weights, plan);
   $('me-head').replaceChildren(
-    h('div', { class: 'ic' }, m.icon),
+    h('div', { class: 'ic' }, avatar(m.icon)),
     h('div', {}, h('h2', {}, m.name), h('p', { class: 'lead' }, `${plural(s.total, 'workout')} · ${s.min} min · ${plural(b.filter((x) => x.got).length, 'badge')}`)),
     h('div', { class: 'row' },
       h('button', { class: 'btn small', onclick: () => { editing = true; render(); } }, '✏️ Edit'),
