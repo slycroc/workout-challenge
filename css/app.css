@@ -134,7 +134,7 @@ details.card[open]>summary{margin-bottom:10px}
 .oday{display:grid;grid-template-columns:96px minmax(0,1fr) 78px auto;gap:8px;align-items:center;font-size:14px}
 .oday select,.ophase select,.oday label input,.ophase label input:not([type=radio]){margin:0}
 .check{display:flex;align-items:center;gap:6px;min-height:44px}
-label.check input:not([type=radio]){display:inline-block;width:20px;min-height:20px;margin:0}
+label.check input:not([type=radio]){display:inline-block;flex:none;width:20px;min-height:20px;margin:0}
 .ovid{display:grid;grid-template-columns:170px minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:14px}
 .ovid input{margin:0}
 .ovid input:invalid{border-color:#c62828}

@@ -1,0 +1,32 @@
+name: Emails
+on:
+  schedule:
+    - cron: '17 1 * * *' # early evening the day before in Victoria
+  workflow_dispatch:
+    inputs:
+      what:
+        description: Which email?
+        type: choice
+        options: [test reminder (only to TEST_EMAIL), test weekly (only to TEST_EMAIL)]
+permissions:
+  contents: read
+concurrency: emails
+jobs:
+  send:
+    # The timer does nothing until the repository variable EMAILS_ON is "yes".
+    if: github.event_name == 'workflow_dispatch' || vars.EMAILS_ON == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/emails.mjs
+        env:
+          TZ: America/Vancouver
+          WHAT: ${{ inputs.what }}
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
+          RESEND_KEY: ${{ secrets.RESEND_KEY }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          TEST_EMAIL: ${{ secrets.TEST_EMAIL }}

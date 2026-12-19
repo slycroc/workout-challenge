@@ -94,6 +94,14 @@ service cloud.firestore {
         && (resource.data.from == request.auth.uid || resource.data.to == request.auth.uid || admin());
     }
 
+    // { off: true } means no emails. The email script reads these; other people can't.
+    match /mail/{uid} {
+      allow get: if own(uid);
+      allow create, update: if own(uid) && joined()
+        && request.resource.data.keys().hasOnly(['off'])
+        && request.resource.data.off is bool;
+    }
+
     // Weigh-ins are visible to their owner only.
     match /weights/{uid}/days/{day} {
       allow read, delete: if own(uid);

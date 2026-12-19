@@ -523,6 +523,11 @@ function syncChange() {
   const c = weightSummary(weights, plan)?.change ?? null;
   if ((me().chg ?? null) !== c) saveMember((d) => { if (c == null) delete d.chg; else d.chg = c; }).catch(() => {});
 }
+$('mail-on').onchange = async () => {
+  const on = $('mail-on').checked;
+  try { await db.doc('mail/' + user.uid).set({ off: !on }); toast(on ? 'Emails are on.' : 'Emails are off.'); }
+  catch { $('mail-on').checked = !on; toast('That wasn’t saved. Try again.'); }
+};
 function stopWatching() { subs.forEach((f) => f()); subs = []; }
 function usePlan(p) {
   plan = p && !planProblem(p) ? p : original;
@@ -549,6 +554,9 @@ function watchGroup() {
   watch('schedule', (x) => usePlan(x.plan), () => {});
   const u = user;
   backend.isAdmin(u.uid).then((yes) => { if (user === u) { admin = yes; render(); } }, () => {});
+  // Hidden until we know the person's choice.
+  show('mail-box', false);
+  db.doc('mail/' + u.uid).get().then((s) => { if (user === u) { $('mail-on').checked = !(s.exists && s.data().off); show('mail-box', true); } }, () => {});
   watch('cheers', (x) => { cheers = x; });
   watch('comments', (x) => { comments = x; });
 }

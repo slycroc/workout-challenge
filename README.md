@@ -26,3 +26,11 @@ While `js/firebase-config.js` is empty, the app runs in preview mode and saves o
 Invite people with `https://<site>/#join=<group code>`.
 
 Organisers change the schedule, workouts, group code and people from the Me tab.
+
+## Emails
+
+`scripts/emails.mjs` sends a reminder the day before the start date and a recap on Sundays, through Resend. `.github/workflows/emails.yml` runs it daily.
+
+1. Settings > Secrets and variables > Actions > Secrets: add `FIREBASE_KEY` (a service account key file's contents), `RESEND_KEY`, `MAIL_FROM` (`Name <address@your-domain>`) and `TEST_EMAIL`.
+2. Actions > Emails > Run workflow sends a test to `TEST_EMAIL` only.
+3. Under Variables, set `EMAILS_ON` to `yes` to start emailing the group.
