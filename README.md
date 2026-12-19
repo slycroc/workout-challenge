@@ -5,6 +5,7 @@ A static web app (no build step) for GitHub Pages. Accounts and data live in Fir
 - `data/plan.json`: start date, daily schedule, phases and video links
 - `js/workouts.js`: workout names, icons and avatars
 - `js/app.js`: screens; `js/stats.js`: streaks, badges, weight change; `js/backend.js`: Firebase
+- `js/charts.js`: the personal charts on the Me tab
 - `firestore.rules`: who can read and write what
 
 ## Run locally

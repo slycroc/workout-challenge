@@ -68,6 +68,18 @@ export function badges(member, plan) {
   ].map(([icon, name, how, got]) => ({ icon, name, how, got }));
 }
 
+// Minutes per Monday-based week, oldest first: from the first log, at least 6 weeks and at most 12.
+export function weeklyMinutes(member) {
+  const now = monday(new Date()), first = Object.keys(member.days).sort()[0];
+  const since = first ? Math.round((now - monday(parse(first))) / 6048e5) + 1 : 0;
+  const n = Math.min(12, Math.max(6, since));
+  return Array.from({ length: n }, (_, i) => {
+    const start = add(now, (i - n + 1) * 7);
+    const min = Array.from({ length: 7 }, (_, d) => member.days[key(add(start, d))]?.items || []).flat().reduce((a, x) => a + (x.min || 0), 0);
+    return { start: key(start), min };
+  });
+}
+
 // Weight baseline: Day 1 if weighed then, else up to 3 days before, else the first weigh-in after.
 export function weightSummary(weights, plan) {
   const keys = Object.keys(weights).sort();

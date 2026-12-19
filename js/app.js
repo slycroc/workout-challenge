@@ -1,7 +1,8 @@
 import { createBackend } from './backend.js';
 import { WORKOUTS, EFFORT, AVATARS, effort, iconFor, videoFor } from './workouts.js';
 import { icon } from './icons.js';
-import { key, parse, add, today, monday, fmt, daysBetween, isRest, planDay, phaseAt, stats, badges, weightSummary, signed } from './stats.js';
+import { columns, line, bars } from './charts.js';
+import { key, parse, add, today, monday, fmt, daysBetween, isRest, planDay, phaseAt, stats, badges, weightSummary, weeklyMinutes, signed } from './stats.js';
 
 const $ = (id) => document.getElementById(id);
 function h(tag, props = {}, ...kids) {
@@ -299,6 +300,22 @@ function renderUnread() {
 }
 
 /* ---------- me ---------- */
+// Card padding and border take 40px.
+const chartWidth = (id) => Math.max(220, $(id).clientWidth - 40);
+const shortDay = (k) => fmt(k, { month: 'short', day: 'numeric' });
+function renderCharts(s) {
+  const box = $('charts');
+  if (!s.items.length) { box.replaceChildren(h('p', { class: 'empty' }, 'Log a workout and your charts start here. 📈')); return; }
+  const wk = weeklyMinutes(me()), count = {};
+  s.items.forEach((x) => { count[x.w] = (count[x.w] || 0) + 1; });
+  const top = Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  box.replaceChildren(
+    columns('Minutes per week', `This week ${wk.at(-1).min}, last week ${wk.at(-2).min}`, 'min',
+      wk.map((w) => ({ n: w.min, tick: shortDay(w.start), name: 'week of ' + shortDay(w.start) })), chartWidth('charts')),
+    bars('How hard it felt', 'Workouts at each effort level', EFFORT.map((e) => ({ name: `${e.face} ${e.name}`, n: s.items.filter((x) => x.effort === e.v).length }))),
+    bars('Your most-done workouts', 'Times logged', top.map(([w, n]) => ({ name: `${iconFor(w)} ${w}`, n }))));
+}
+addEventListener('resize', () => { if (tab === 'me') render(); });
 function renderMe() {
   const m = me(), s = stats(m, plan), b = badges(m, plan), w = weightSummary(weights, plan);
   $('me-head').replaceChildren(
@@ -308,11 +325,13 @@ function renderMe() {
       h('button', { class: 'btn small', onclick: () => { editing = true; render(); } }, '✏️ Edit'),
       h('button', { class: 'btn small', onclick: logOut }, 'Log out')));
   $('badges').replaceChildren(...b.map((x) => h('div', { class: 'badge' + (x.got ? '' : ' no') }, h('span', {}, x.icon), h('b', {}, x.name), x.got ? 'Earned!' : x.how)));
+  renderCharts(s);
   if (!w) $('weight').replaceChildren(h('p', { class: 'empty' }, 'Add a weight when you log a day to start tracking.'));
   else {
     $('weight').replaceChildren(
       h('div', { class: 'tiles' }, ...[['Start', w.base.toFixed(1)], ['Latest', w.latest.toFixed(1)], ['Change', signed(w.change)]]
         .map(([l, v]) => h('div', { class: 'tile' }, h('b', {}, v), l + ' (lb)'))),
+      w.keys.length > 1 ? line('Weight trend', 'Every weigh-in, in pounds', 'lb', w.keys.map((k) => ({ n: weights[k].lb, t: daysBetween(w.keys[0], k), tick: shortDay(k), name: fmt(k) })), chartWidth('weight')) : '',
       h('ul', { class: 'feed', style: 'margin-top:8px' }, ...w.keys.toReversed().map((k) => h('li', {},
         h('div', { class: 'body' }, h('b', {}, weights[k].lb.toFixed(1) + ' lb'), h('div', { class: 'meta' }, fmt(k))),
         armedDelete(h('button', { class: 'link' }), 'Delete', () => db.doc(`weights/${user.uid}/days/${k}`).delete())))));

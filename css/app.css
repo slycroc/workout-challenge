@@ -116,6 +116,31 @@ input:focus-visible+span{outline:3px solid var(--ink);outline-offset:2px}
 .badge.no{border:2px dashed var(--line);color:var(--muted)}
 .badge.no span{filter:grayscale(1);opacity:.4}
 
+/* charts */
+:root{--series:light-dark(#257de0,#338ced)}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,375px),1fr));gap:10px}
+.charts .card:first-child{grid-column:1/-1}
+.chart h3{margin:0;font-size:17px}
+#weight .chart{margin-top:10px}
+.plot{position:relative;margin-top:8px}
+.plot svg{display:block;max-width:100%;touch-action:pan-y;border-radius:8px}
+.plot text{font:12px Inter,sans-serif;fill:var(--muted);font-variant-numeric:tabular-nums}
+.plot .val{font-size:13px;font-weight:700;fill:var(--ink)}
+.grid{stroke:var(--line)}.axis,.cross{stroke:var(--muted);stroke-opacity:.6}
+.mark{fill:var(--series)}.mark.dim{opacity:.45}
+.stroke{fill:none;stroke:var(--series);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.dot{fill:var(--series);stroke:var(--card);stroke-width:2}
+.tip{position:absolute;padding:6px 10px;border-radius:10px;background:var(--ink);color:var(--bg);font-size:13px;white-space:nowrap;pointer-events:none}
+.hbars{display:grid;gap:10px;margin-top:14px}
+.hbar{display:grid;grid-template-columns:minmax(0,145px) minmax(0,1fr);gap:10px;align-items:center;font-size:14px}
+.track{display:flex;align-items:center;gap:8px;padding-right:34px}
+.fill{height:18px;flex:none;background:var(--series);border-radius:0 4px 4px 0}
+.num{font-weight:700}
+.chart summary{margin-top:10px;min-height:32px;font-size:14px;color:var(--muted);cursor:pointer}
+.chart table{width:100%;font-size:14px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.chart td{padding:6px 0;border-top:1px solid var(--line)}
+.chart td:last-child{text-align:right}
+
 .tabs{position:fixed;inset:auto 0 0;z-index:5;display:flex;justify-content:center;gap:4px;background:var(--card);border-top:2px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
 .unread{position:absolute;top:2px;left:calc(50% + 8px);min-width:20px;padding:0 5px;border-radius:99px;background:#c4221a;color:#fff;font-size:12px;line-height:20px}
 .tabs button{position:relative;flex:0 1 130px;border:0;background:none;border-radius:14px;padding:5px;font-size:13px;font-weight:600;color:var(--muted)}
