@@ -63,3 +63,14 @@ export function videoFor(w, plan) {
   if (/^https:\/\//.test(own || '')) return own;
   return VIDEOS[w] ? DM + VIDEOS[w] : null;
 }
+// Dailymotion only embeds through a Player ID from your own Dailymotion Studio account.
+// While this is empty, Dailymotion links open on their site instead.
+const DAILYMOTION_PLAYER = '';
+
+// Address of the site's own embedded player for a video page, or null if it can't play inside the app.
+export function embedFor(url) {
+  const dm = /^https:\/\/(?:www\.)?dailymotion\.com\/(video|playlist)\/(\w+)/.exec(url);
+  if (dm) return DAILYMOTION_PLAYER && `https://geo.dailymotion.com/player/${DAILYMOTION_PLAYER}.html?${dm[1]}=${dm[2]}`;
+  const yt = /^https:\/\/(?:(?:www|m)\.)?(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/.exec(url);
+  return yt ? `https://www.youtube-nocookie.com/embed/${yt[1]}` : null;
+}

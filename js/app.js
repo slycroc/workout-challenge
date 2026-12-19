@@ -1,7 +1,7 @@
 import { createBackend } from './backend.js';
 import { $, h, show, say, plural } from './dom.js';
 import { createOrganiser, planProblem } from './organiser.js';
-import { workoutGroups, setCustom, EFFORT, AVATARS, effort, iconFor, videoFor, fullMinutes, hasSetLength } from './workouts.js';
+import { workoutGroups, setCustom, EFFORT, AVATARS, effort, iconFor, videoFor, embedFor, fullMinutes, hasSetLength } from './workouts.js';
 import { icon } from './icons.js';
 import { columns, line, bars } from './charts.js';
 import { key, parse, add, today, monday, fmt, daysBetween, isRest, planDay, phaseAt, stats, badges, weightSummary, weeklyMinutes, signed } from './stats.js';
@@ -24,7 +24,7 @@ function render() {
     screen = next;
     ['loading', 'auth', 'profile', 'app'].forEach((v) => show('v-' + v, v === next));
     if (next === 'profile') openProfile();
-    if (next !== 'app') ['sheet', 'talk', 'peek'].forEach((d) => { if ($(d).open) $(d).close(); });
+    if (next !== 'app') ['sheet', 'talk', 'peek', 'player'].forEach((d) => { if ($(d).open) $(d).close(); });
     scrollTo(0, 0);
   }
   if (!plan) return;
@@ -362,6 +362,21 @@ function armedDelete(b, label, act) {
   };
   return b;
 }
+
+/* ---------- video player ---------- */
+// Video links play inside the app when the site has an embedded player; otherwise they open normally.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[href]'), src = a && !a.dataset.out && embedFor(a.href);
+  if (!src || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  $('player-frame').replaceChildren(h('iframe', { src, title: 'Workout video', allow: 'autoplay; fullscreen; picture-in-picture; encrypted-media', allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin' }));
+  $('player-out').href = a.href;
+  show('player-did', !!a.closest('#hero') && today() >= plan.start && me().days[today()]?.status !== 'done');
+  $('player').showModal();
+});
+$('player').onclose = () => $('player-frame').replaceChildren(); // stops the video
+$('player-x').onclick = () => $('player').close();
+$('player-did').onclick = () => { $('player').close(); openSheet(today()); };
 
 /* ---------- log sheet ---------- */
 let rowId = 0;
