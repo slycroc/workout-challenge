@@ -1,31 +1,17 @@
 import { createBackend } from './backend.js';
-import { WORKOUTS, EFFORT, AVATARS, effort, iconFor, videoFor } from './workouts.js';
+import { $, h, show, say, plural } from './dom.js';
+import { createOrganiser, planProblem } from './organiser.js';
+import { workoutGroups, setCustom, EFFORT, AVATARS, effort, iconFor, videoFor, fullMinutes, hasSetLength } from './workouts.js';
 import { icon } from './icons.js';
 import { columns, line, bars } from './charts.js';
 import { key, parse, add, today, monday, fmt, daysBetween, isRest, planDay, phaseAt, stats, badges, weightSummary, weeklyMinutes, signed } from './stats.js';
 
-const $ = (id) => document.getElementById(id);
-function h(tag, props = {}, ...kids) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v == null || v === false) continue;
-    if (k === 'class') e.className = v;
-    else if (k === 'style') e.style.cssText = v;
-    else if (k.startsWith('on')) e[k] = v;
-    else e.setAttribute(k, v === true ? '' : v);
-  }
-  e.append(...kids.filter((x) => x != null && x !== false));
-  return e;
-}
-const show = (id, on) => { $(id).hidden = !on; };
-const say = (id, text, bad) => { const m = $(id); m.hidden = !text; m.textContent = text || ''; m.classList.toggle('bad', !!bad); };
 const avatar = (name) => h('span', { class: 'disc', style: `background:${AVATARS[name] || AVATARS.dumbbell}` }, icon(name));
 const REACTIONS = ['🙌', '🔥', '💪', '😂'];
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-let backend, db, plan = null;
+let backend, db, plan = null, original = null;
 let user = null, authed = false, joined = false, loaded = false, failed = '';
-let members = {}, weights = {}, cheers = {}, comments = {}, editing = false;
+let members = {}, weights = {}, cheers = {}, comments = {}, editing = false, admin = false, organiser = null;
 let tab = 'today', month = null, weekOff = 0;
 const me = () => user && members[user.uid];
 
@@ -43,15 +29,17 @@ function render() {
   }
   if (!plan) return;
   const t = today();
+  document.title = plan.title || 'Workout challenge';
   document.documentElement.style.setProperty('--hot', phaseAt(plan, t).color);
   if (screen !== 'app') return;
   $('nav-me').replaceChildren(avatar(me().icon));
   document.querySelectorAll('.tabs button').forEach((b) => {
-    const on = b.dataset.tab === tab;
+    const on = b.dataset.tab === (tab === 'org' ? 'me' : tab);
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-    show('tab-' + b.dataset.tab, on);
+    show('tab-' + b.dataset.tab, b.dataset.tab === tab);
   });
-  ({ today: renderToday, cal: renderCal, group: renderGroup, me: renderMe })[tab]();
+  show('tab-org', tab === 'org');
+  ({ today: renderToday, cal: renderCal, group: renderGroup, me: renderMe, org: () => organiser.drawPeople() })[tab]();
   renderUnread();
   if (thread) renderTalk();
 }
@@ -172,7 +160,7 @@ function calDay(k) {
   const s = planDay(plan, k), e = me().days[k], items = e?.items || [], done = e?.status === 'done';
   let icon = '', name = '';
   if (e?.status === 'missed') [icon, name] = ['🙈', 'Missed'];
-  else if (items.length) [icon, name] = [iconFor(items[0].w), items.map((x) => x.w + (x.min ? ` ${x.min}m` : '')).join(', ')];
+  else if (items.length) [icon, name] = [iconFor(items[0].w), items.map((x) => x.w + (x.min ? ` ${x.min}m` : '') + (x.full ? ' ✓' : '')).join(', ')];
   else if (e?.status === 'rest') [icon, name] = ['😴', 'Rest'];
   else if (s) [icon, name] = [iconFor(s.w), s.w + (s.opt ? ' (optional)' : '')];
   const n = Object.values(members).filter((x) => x.days[k]?.status === 'done').length;
@@ -207,7 +195,8 @@ $('wk-next').onclick = () => { weekOff++; render(); };
 $('wk-now').onclick = () => { weekOff = 0; render(); };
 function describe(e) {
   if (e.status === 'missed') return 'missed it';
-  const what = e.items.map((x) => x.w + (x.min ? ` (${x.min} min)` : '') + (x.effort ? ' ' + effort(x.effort).face : '')).join(' + ');
+  const time = (x) => [x.full ? 'all of it' : x.full === false && 'part', x.min && x.min + ' min'].filter(Boolean).join(', ');
+  const what = e.items.map((x) => x.w + (time(x) && ` (${time(x)})`) + (x.effort ? ' ' + effort(x.effort).face : '')).join(' + ');
   return e.status === 'done' ? 'did ' + what : 'took a rest day' + (what && ', plus ' + what);
 }
 function renderGroup() {
@@ -274,7 +263,7 @@ function renderTalk() {
   $('talk-about').replaceChildren(h('b', {}, nameOf(to)), e ? ' ' + describe(e) : '', h('div', { class: 'meta' }, fmt(day)));
   $('talk-list').replaceChildren(...list.map((c) => h('li', {}, h('span', { class: 'ic' }, avatar(members[c.from]?.icon)),
     h('div', { class: 'body' }, h('b', {}, nameOf(c.from)), h('div', {}, c.text)),
-    (c.from === user.uid || to === user.uid) && armedDelete(h('button', { class: 'link', type: 'button' }), 'Delete', () => db.doc('comments/' + c.id).delete()))));
+    (c.from === user.uid || to === user.uid || admin) && armedDelete(h('button', { class: 'link', type: 'button' }), 'Delete', () => db.doc('comments/' + c.id).delete()))));
   if (!list.length) $('talk-list').append(h('li', { class: 'empty' }, 'No comments yet. Say something nice, or talk some trash. 😏'));
 }
 $('talk-x').onclick = () => $('talk').close();
@@ -302,6 +291,22 @@ function renderUnread() {
 /* ---------- me ---------- */
 // Card padding and border take 40px.
 const chartWidth = (id) => Math.max(220, $(id).clientWidth - 40);
+function openOrganiser() {
+  organiser = createOrganiser({
+    db, uid: user.uid, original, plan: () => plan, members: () => members, comments: () => comments, cheers: () => cheers,
+    toast, avatar, armedDelete, back: () => { tab = 'me'; render(); scrollTo(0, 0); },
+  });
+  tab = 'org'; render(); scrollTo(0, 0);
+}
+$('claim-form').onsubmit = async (ev) => {
+  ev.preventDefault(); say('claim-msg');
+  try {
+    await backend.claimAdmin(user.uid, $('claim-code').value.trim());
+    $('claim-code').value = ''; admin = true; openOrganiser();
+  } catch (e) {
+    say('claim-msg', e.code === 'permission-denied' ? 'That organiser code didn’t work.' : 'That didn’t go through. Check your connection and try again.', true);
+  }
+};
 const shortDay = (k) => fmt(k, { month: 'short', day: 'numeric' });
 function renderCharts(s) {
   const box = $('charts');
@@ -323,7 +328,9 @@ function renderMe() {
     h('div', {}, h('h2', {}, m.name), h('p', { class: 'lead' }, `${plural(s.total, 'workout')} · ${s.min} min · ${plural(b.filter((x) => x.got).length, 'badge')}`)),
     h('div', { class: 'row' },
       h('button', { class: 'btn small', onclick: () => { editing = true; render(); } }, '✏️ Edit'),
+      admin && h('button', { class: 'btn small', id: 'open-org', onclick: openOrganiser }, '🛠️ Organiser'),
       h('button', { class: 'btn small', onclick: logOut }, 'Log out')));
+  show('claim', !admin);
   $('badges').replaceChildren(...b.map((x) => h('div', { class: 'badge' + (x.got ? '' : ' no') }, h('span', {}, x.icon), h('b', {}, x.name), x.got ? 'Earned!' : x.how)));
   renderCharts(s);
   if (!w) $('weight').replaceChildren(h('p', { class: 'empty' }, 'Add a weight when you log a day to start tracking.'));
@@ -359,16 +366,27 @@ function armedDelete(b, label, act) {
 /* ---------- log sheet ---------- */
 let rowId = 0;
 function addItem(x = {}) {
-  const n = ++rowId, known = Object.values(WORKOUTS).flat();
+  const n = ++rowId, groups = workoutGroups(), known = Object.values(groups).flat();
   const sel = h('select', { 'aria-label': 'Workout' }, h('option', { value: '' }, 'Pick a workout'),
-    ...Object.entries(WORKOUTS).map(([g, ws]) => h('optgroup', { label: g }, ...ws.map((w) => h('option', { value: w }, `${iconFor(w)} ${w}`)))),
+    ...Object.entries(groups).map(([g, ws]) => h('optgroup', { label: g }, ...ws.map((w) => h('option', { value: w }, `${iconFor(w)} ${w}`)))),
     x.w && !known.includes(x.w) && h('option', { value: x.w }, x.w));
   sel.value = x.w || '';
   const link = h('a', { target: '_blank', rel: 'noopener', class: 'meta' }, '▶ Video');
-  const sync = () => { const v = videoFor(sel.value, plan); link.hidden = !v; if (v) link.href = v; };
+  const min = h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 600, placeholder: 'How many?', value: x.min });
+  const minBox = h('label', {}, 'Minutes you did', min);
+  const radio = (v) => h('input', { type: 'radio', name: 'full' + n, value: v, onchange: () => { if (v === 'part') min.value = ''; sync(); if (v === 'part') min.focus(); } });
+  const all = radio('all'), part = radio('part'), allText = h('span', {});
+  const choice = h('div', { class: 'seg two-up', role: 'radiogroup', 'aria-label': 'How much did you do?' }, h('label', {}, all, allText), h('label', {}, part, h('span', {}, '⏱️ Part of it')));
+  (x.full === false ? part : all).checked = true;
+  function sync() {
+    const w = sel.value, v = videoFor(w, plan), set = hasSetLength(w);
+    link.hidden = !v; if (v) link.href = v;
+    allText.textContent = v ? '✅ Full video' : '✅ Full workout';
+    choice.hidden = !set; minBox.hidden = !w || (set && all.checked);
+  }
   sel.onchange = sync; sync();
   const row = h('div', { class: 'item' },
-    h('div', { class: 'top' }, sel, h('label', {}, h('input', { type: 'number', inputmode: 'numeric', min: 1, max: 600, placeholder: 'Min', value: x.min, 'aria-label': 'Minutes' }))),
+    sel, choice, minBox,
     h('div', { class: 'faces', role: 'radiogroup', 'aria-label': 'How hard was it?' }, ...EFFORT.map((e) => h('label', { style: '--c:' + e.color },
       h('input', { type: 'radio', name: 'ef' + n, value: e.v, checked: x.effort === e.v }), h('span', {}, e.face), e.name))),
     h('div', { class: 'row between' }, link, h('button', { type: 'button', class: 'link', onclick: () => row.remove() }, 'Remove')));
@@ -376,16 +394,29 @@ function addItem(x = {}) {
   return sel;
 }
 const readItems = () => [...document.querySelectorAll('.item')].map((r) => {
-  const min = Math.round(+r.querySelector('input[type=number]').value);
-  return { w: r.querySelector('select').value, min: min > 0 ? Math.min(min, 600) : null, effort: +r.querySelector('input:checked')?.value || null };
+  const w = r.querySelector('select').value, typed = Math.round(+r.querySelector('input[type=number]').value);
+  const item = { w, min: typed > 0 ? Math.min(typed, 600) : null, effort: +r.querySelector('.faces input:checked')?.value || null };
+  if (hasSetLength(w)) {
+    item.full = r.querySelector('[value=all]').checked;
+    if (item.full) item.min = fullMinutes(w, plan);
+  }
+  return item;
 }).filter((x) => x.w);
 const status = () => document.querySelector('[name=st]:checked').value;
 function openSheet(k) {
-  const e = me().days[k], s = planDay(plan, k), st = e?.status || (isRest(s) ? 'rest' : 'done');
+  const e = me().days[k], s = planDay(plan, k);
+  // Days ahead can't be logged. An entry already there can still be opened, to delete it.
+  if (k > today() && !e) {
+    toast(`${s ? `${iconFor(s.w)} ${s.w} is on ${fmt(k)}. ` : ''}You can log it when the day comes.`);
+    if ($('sheet').open) $('l-date').value = today();
+    return;
+  }
+  $('l-date').max = today();
+  const st = e?.status || (isRest(s) ? 'rest' : 'done');
   $('l-date').value = k; $('l-items').replaceChildren(); say('l-msg');
   document.querySelectorAll('[name=st]').forEach((r) => { r.checked = r.value === st; });
   if (e) e.items.forEach((x) => addItem(x));
-  else if (st === 'done') addItem(s ? { w: s.w, min: s.min } : {});
+  else if (st === 'done') addItem(s ? { w: s.w } : {});
   $('l-note').value = e?.note || ''; $('l-lb').value = weights[k]?.lb ?? '';
   show('l-work', st !== 'missed'); show('l-del', !!e);
   armedDelete($('l-del'), 'Delete this entry', async () => { await saveMember((d) => { delete d.days[k]; }); $('sheet').close(); toast('Deleted.'); });
@@ -401,7 +432,9 @@ $('log-form').onsubmit = async (ev) => {
   ev.preventDefault();
   const k = $('l-date').value, st = status(), items = st === 'missed' ? [] : readItems();
   const lbText = $('l-lb').value, lb = Math.round(+lbText * 10) / 10, note = $('l-note').value.trim() || null;
-  const problem = !/^\d{4}-\d\d-\d\d$/.test(k) ? 'Pick a date.' : st === 'done' && !items.length ? 'Pick the workout you did.'
+  const problem = !/^\d{4}-\d\d-\d\d$/.test(k) ? 'Pick a date.' : k > today() ? 'You can’t log a day that hasn’t happened yet.'
+    : st === 'done' && !items.length ? 'Pick the workout you did.'
+    : items.some((x) => x.full === false && !x.min) ? 'Enter how many minutes you did, or choose the full workout.'
     : lbText && !(lb >= 60 && lb <= 500) ? 'Weight should be between 60 and 500 lb.' : '';
   say('l-msg', problem, true);
   if (problem) return;
@@ -464,23 +497,39 @@ function syncChange() {
   if ((me().chg ?? null) !== c) saveMember((d) => { if (c == null) delete d.chg; else d.chg = c; }).catch(() => {});
 }
 function stopWatching() { subs.forEach((f) => f()); subs = []; }
+function usePlan(p) {
+  plan = p && !planProblem(p) ? p : original;
+  setCustom(plan.workouts || []);
+}
+// Being removed from the group looks like a permission error: go back to the join screen.
+async function watchFailed(e) {
+  const u = user;
+  const still = e.code !== 'permission-denied' || !u || await backend.isJoined(u.uid).catch(() => true);
+  if (user !== u) return;
+  if (still) loadFailed(); else onUser({ ...u });
+}
 const loadFailed = () => { failed = 'The group couldn’t be loaded. Check your connection and reload.'; render(); };
 function watchGroup() {
   if (subs.length) return;
   joined = true;
-  const watch = (path, set) => subs.push(db.collection(path).onSnapshot((s) => {
+  const watch = (path, set, fail = watchFailed) => subs.push(db.collection(path).onSnapshot((s) => {
     set(Object.fromEntries(s.docs.map((d) => [d.id, d.data()])));
     render(); syncChange();
-  }, loadFailed));
+  }, fail));
   watch('members', (x) => { members = x; loaded = true; });
   watch(`weights/${user.uid}/days`, (x) => { weights = x; weightsReady = true; });
+  // The built-in plan stays in use until an organiser saves one.
+  watch('schedule', (x) => usePlan(x.plan), () => {});
+  const u = user;
+  backend.isAdmin(u.uid).then((yes) => { if (user === u) { admin = yes; render(); } }, () => {});
   watch('cheers', (x) => { cheers = x; });
   watch('comments', (x) => { comments = x; });
 }
 async function onUser(u) {
   stopWatching();
   user = u; failed = ''; tab = 'today';
-  authed = joined = loaded = weightsReady = editing = false;
+  authed = joined = loaded = weightsReady = editing = admin = false;
+  usePlan(null);
   members = {}; weights = {}; cheers = {}; comments = {};
   render();
   if (u) {
@@ -495,7 +544,7 @@ async function onUser(u) {
 
 try {
   const [p, b] = await Promise.all([fetch('data/plan.json', { cache: 'no-cache' }).then((r) => r.json()), createBackend()]);
-  plan = p; backend = b; db = b.db;
+  original = p; usePlan(null); backend = b; db = b.db;
   show('preview', b.preview);
   b.onUser(onUser);
 } catch (e) {

@@ -19,6 +19,7 @@ async function firebaseBackend() {
       return {
         get: async () => snap(await F.getDoc(ref)),
         set: (data) => F.setDoc(ref, data),
+        update: (data) => F.updateDoc(ref, data),
         delete: () => F.deleteDoc(ref),
       };
     },
@@ -37,6 +38,8 @@ async function firebaseBackend() {
     signOut: () => U.signOut(auth),
     isJoined: async (uid) => (await db.doc(`joins/${uid}`).get()).exists,
     joinGroup: (uid, code) => db.doc(`joins/${uid}`).set({ code }),
+    isAdmin: async (uid) => (await db.doc(`admins/${uid}`).get()).exists,
+    claimAdmin: (uid, code) => db.doc(`admins/${uid}`).set({ code }),
   };
 }
 
@@ -54,6 +57,7 @@ async function previewBackend() {
     doc: (path) => ({
       get: async () => ({ exists: path in all, data: () => all[path] }),
       set: async (data) => { all[path] = data; save(); },
+      update: async (data) => { all[path] = { ...all[path], ...data }; save(); },
       delete: async () => { delete all[path]; save(); },
     }),
     collection: (path) => ({
@@ -79,5 +83,7 @@ async function previewBackend() {
     signOut: async () => listener(null),
     isJoined: async (uid) => `joins/${uid}` in all,
     joinGroup: (uid) => db.doc(`joins/${uid}`).set({ code: '' }),
+    isAdmin: async (uid) => `admins/${uid}` in all,
+    claimAdmin: (uid) => db.doc(`admins/${uid}`).set({ code: '' }),
   };
 }

@@ -7,7 +7,40 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/joins/$(request.auth.uid));
     }
 
-    // config/invite holds { code: "..." }. It matches no rule, so no one can read it from the app.
+    function admin() {
+      return joined() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // config/invite holds { code: "...", organiser: "..." }. Only organisers can read it, or change the group code.
+    match /config/invite {
+      allow get: if admin();
+      allow update: if admin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['code'])
+        && request.resource.data.code is string
+        && request.resource.data.code.size() >= 4 && request.resource.data.code.size() <= 60;
+    }
+
+    // Having an admins/{uid} document means the person knew the organiser code.
+    match /admins/{uid} {
+      allow get: if own(uid);
+      allow create: if own(uid) && joined()
+        && request.resource.data.keys().hasOnly(['code'])
+        && request.resource.data.code is string
+        && request.resource.data.code.size() >= 6
+        && request.resource.data.code == get(/databases/$(database)/documents/config/invite).data.organiser;
+      allow delete: if admin() && !own(uid);
+    }
+
+    // The shared schedule, and the version before the last save.
+    match /schedule/{id} {
+      allow read: if joined();
+      allow create, update: if admin() && id in ['plan', 'previous']
+        && request.resource.data.start is string
+        && request.resource.data.days is list
+        && request.resource.data.days.size() > 0 && request.resource.data.days.size() <= 800
+        && request.resource.data.phases is list
+        && request.resource.data.phases.size() > 0;
+    }
 
     // Having a joins/{uid} document means the person knew the group code.
     match /joins/{uid} {
@@ -15,6 +48,7 @@ service cloud.firestore {
       allow create, update: if own(uid)
         && request.resource.data.keys().hasOnly(['code'])
         && request.resource.data.code == get(/databases/$(database)/documents/config/invite).data.code;
+      allow delete: if admin() && !own(uid);
     }
 
     // The group sees every member; each person changes only their own document.
@@ -29,6 +63,7 @@ service cloud.firestore {
         && request.resource.data.icon.size() <= 20
         && request.resource.data.days is map
         && request.resource.data.get('chg', 0) is number;
+      allow delete: if admin() && !own(uid);
     }
 
     // Reactions: one per person per check-in, changeable.
@@ -39,7 +74,7 @@ service cloud.firestore {
         && request.resource.data.from == request.auth.uid
         && request.resource.data.e in ['🙌', '🔥', '💪', '😂']
         && id == request.resource.data.to + '_' + request.resource.data.day + '_' + request.auth.uid;
-      allow delete: if joined() && resource.data.from == request.auth.uid;
+      allow delete: if admin() || (joined() && resource.data.from == request.auth.uid);
     }
 
     // Comments on check-ins. The writer or the check-in's owner can delete one; nobody can edit.
@@ -56,7 +91,7 @@ service cloud.firestore {
         && request.resource.data.at is string
         && request.resource.data.at.size() <= 30;
       allow delete: if joined()
-        && (resource.data.from == request.auth.uid || resource.data.to == request.auth.uid);
+        && (resource.data.from == request.auth.uid || resource.data.to == request.auth.uid || admin());
     }
 
     // Weigh-ins are visible to their owner only.

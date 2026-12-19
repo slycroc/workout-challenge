@@ -17,7 +17,14 @@ const ICONS = [
   [/pyramid/i, '🔺'], [/finisher/i, '🏁'], [/challenge/i, '🏆'], [/walk/i, '🚶'], [/run/i, '🏃'],
   [/bike/i, '🚴'], [/hike/i, '🥾'], [/swim/i, '🏊'],
 ];
-export const iconFor = (w) => (ICONS.find(([re]) => re.test(w || '')) || [0, '✨'])[1];
+// Workouts the organiser added: [{ w, icon, min }].
+let custom = [];
+export const setCustom = (list) => { custom = list; };
+export function workoutGroups() {
+  const all = Object.values(WORKOUTS).flat(), own = custom.map((x) => x.w).filter((w) => !all.includes(w));
+  return own.length ? { 'Our workouts': own, ...WORKOUTS } : WORKOUTS;
+}
+export const iconFor = (w) => custom.find((x) => x.w === w)?.icon || (ICONS.find(([re]) => re.test(w || '')) || [0, '✨'])[1];
 
 export const EFFORT = [
   { v: 1, name: 'Easy', face: '😌', color: '#00A2E8' },
@@ -37,6 +44,11 @@ export const AVATARS = {
   'wind': '#475569', 'sun': '#a04a00', 'moon': '#312e81', 'star': '#854d0e',
   'tree-pine': '#14532d', 'coffee': '#5c3a21', 'guitar': '#86320f', 'activity': '#9d174d',
 };
+
+// Length of the whole workout when it's known, or null.
+export const fullMinutes = (w, plan) => custom.find((x) => x.w === w)?.min || plan?.days.find((d) => d.w === w && d.min)?.min || null;
+// Walks and runs have no set length, so people enter minutes for those.
+export const hasSetLength = (w) => !!w && (custom.some((x) => x.w === w) || !WORKOUTS['Walk, run and more'].includes(w));
 
 const DM = 'https://www.dailymotion.com/';
 const VIDEOS = {

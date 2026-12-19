@@ -90,6 +90,36 @@
       <div id="weight"></div>
       <h2>Your log</h2>
       <ul class="feed" id="mylog"></ul>
+      <details id="claim"><summary>Are you the organiser?</summary>
+        <form id="claim-form" class="card stack" novalidate>
+          <label>Organiser code<input id="claim-code" type="password" autocomplete="off"></label>
+          <button class="btn">Unlock organiser tools</button>
+          <p class="msg bad" id="claim-msg" role="alert" hidden></p>
+        </form></details>
+    </section>
+
+    <section id="tab-org" hidden>
+      <div class="row between"><h2>Organiser</h2><button class="btn small" id="org-back">‹ Back</button></div>
+      <p class="lead">Changing the schedule never touches anyone’s logs. They stay on the dates people did them.</p>
+      <h2>Challenge</h2>
+      <div class="card stack" id="org-basics"></div>
+      <h2>Your own workouts</h2>
+      <p class="lead">Create a workout, then pick it on any day. Use a built-in workout’s name to change its icon or video.</p>
+      <div class="stack" id="org-workouts"></div>
+      <h2>Phases</h2>
+      <div class="card stack" id="org-phases"></div>
+      <div><button class="btn" id="org-add-phase">+ Add a phase</button></div>
+      <h2>Schedule</h2>
+      <p class="lead" id="org-length"></p>
+      <div class="stack" id="org-weeks"></div>
+      <div class="row"><button class="btn" id="org-add-week">+ Add a week</button><button class="link" id="org-undo">Load the version before the last save</button><button class="link" id="org-reset">Load the original T25 plan</button></div>
+      <h2>Group code</h2>
+      <div class="card stack"><label>People need this to join<input id="org-code" maxlength="60" autocomplete="off" autocapitalize="none"></label>
+        <div class="row"><button class="btn" id="org-code-save">Change code</button><button class="btn" id="org-copy">Copy invite link</button></div></div>
+      <h2>People</h2>
+      <p class="lead">Removing someone deletes their workouts, comments and reactions.</p>
+      <ul class="feed" id="org-people"></ul>
+      <div class="savebar"><span id="org-state" role="status"></span><button class="btn go" id="org-save">Save schedule</button></div>
     </section>
   </main>
   <nav class="tabs" aria-label="Main">
