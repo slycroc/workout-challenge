@@ -93,7 +93,7 @@
   <nav class="tabs" aria-label="Main">
     <button data-tab="today"><span>🔥</span>Today</button>
     <button data-tab="cal"><span>📅</span>Calendar</button>
-    <button data-tab="group"><span>🏆</span>Group</button>
+    <button data-tab="group"><span>🏆</span>Group<b class="unread" id="unread" hidden></b></button>
     <button data-tab="me"><span id="nav-me">🙂</span>Me</button>
   </nav>
 </div>
@@ -113,6 +113,16 @@
     <button class="btn go" id="l-save">Save</button>
     <p class="msg bad" id="l-msg" role="alert" hidden></p>
     <button class="link" type="button" id="l-del">Delete this entry</button>
+  </form>
+</dialog>
+<dialog id="talk" aria-labelledby="talk-h">
+  <form id="talk-form" novalidate>
+    <div class="row between"><h2 id="talk-h">Comments</h2><button class="btn small" type="button" id="talk-x" aria-label="Close">✕</button></div>
+    <div id="talk-about"></div>
+    <ul class="feed" id="talk-list"></ul>
+    <label>Your comment<input id="t-text" maxlength="300" autocomplete="off" placeholder="Nice work!"></label>
+    <button class="btn go" id="t-go">Send</button>
+    <p class="msg bad" id="t-msg" role="alert" hidden></p>
   </form>
 </dialog>
 <div id="toast" role="status" hidden></div>

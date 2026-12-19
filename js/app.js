@@ -19,11 +19,12 @@ function h(tag, props = {}, ...kids) {
 const show = (id, on) => { $(id).hidden = !on; };
 const say = (id, text, bad) => { const m = $(id); m.hidden = !text; m.textContent = text || ''; m.classList.toggle('bad', !!bad); };
 const avatar = (name) => h('span', { class: 'disc', style: `background:${AVATARS[name] || AVATARS.dumbbell}` }, icon(name));
+const REACTIONS = ['🙌', '🔥', '💪', '😂'];
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 let backend, db, plan = null;
 let user = null, authed = false, joined = false, loaded = false, failed = '';
-let members = {}, weights = {}, cheers = {}, editing = false;
+let members = {}, weights = {}, cheers = {}, comments = {}, editing = false;
 let tab = 'today', month = null, weekOff = 0;
 const me = () => user && members[user.uid];
 
@@ -36,7 +37,7 @@ function render() {
     screen = next;
     ['loading', 'auth', 'profile', 'app'].forEach((v) => show('v-' + v, v === next));
     if (next === 'profile') openProfile();
-    if (next !== 'app' && $('sheet').open) $('sheet').close();
+    if (next !== 'app') ['sheet', 'talk'].forEach((d) => { if ($(d).open) $(d).close(); });
     scrollTo(0, 0);
   }
   if (!plan) return;
@@ -50,6 +51,8 @@ function render() {
     show('tab-' + b.dataset.tab, on);
   });
   ({ today: renderToday, cal: renderCal, group: renderGroup, me: renderMe })[tab]();
+  renderUnread();
+  if (thread) renderTalk();
 }
 document.querySelectorAll('.tabs button').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; render(); scrollTo(0, 0); }; });
 
@@ -232,21 +235,67 @@ function renderGroup() {
     .flatMap(([id, m]) => Object.entries(m.days).filter(([, e]) => e.status !== 'missed').map(([k, e]) => ({ id, m, k, e })))
     .sort((a, b) => b.e.at.localeCompare(a.e.at)).slice(0, 30);
   $('feed').replaceChildren(...feed.map(({ id, m, k, e }) => {
-    const got = Object.values(cheers).filter((c) => c.to === id && c.day === k), mine = got.some((c) => c.from === uid);
+    const got = Object.values(cheers).filter((c) => c.to === id && c.day === k), talk = commentsOn(id, k);
+    const buttons = REACTIONS.map((r) => {
+      const by = got.filter((c) => c.e === r), mine = by.some((c) => c.from === uid);
+      if (id === uid && !by.length) return null;
+      const names = by.map((c) => members[c.from]?.name).filter(Boolean).join(', ');
+      return h('button', {
+        class: 'react', disabled: id === uid, 'aria-pressed': String(mine), title: names || null,
+        'aria-label': `React ${r} to ${m.name}, ${by.length} so far`, onclick: () => react(id, k, r, mine),
+      }, r, by.length > 0 && String(by.length));
+    });
     return h('li', {}, h('span', { class: 'ic' }, avatar(m.icon)),
-      h('div', { class: 'body' }, h('b', {}, m.name), ' ' + describe(e), h('div', { class: 'meta' }, fmt(k) + (e.note ? ` · “${e.note}”` : ''))),
-      h('button', {
-        class: 'btn small five', disabled: id === uid, 'aria-pressed': String(mine),
-        'aria-label': `High-five ${m.name}, ${got.length} so far`,
-        title: got.map((c) => members[c.from]?.name).filter(Boolean).join(', ') || 'High-five!',
-        onclick: () => cheer(id, k, mine),
-      }, '🙌', got.length > 0 && String(got.length)));
+      h('div', { class: 'body' }, h('b', {}, m.name), ' ' + describe(e), h('div', { class: 'meta' }, fmt(k) + (e.note ? ` · “${e.note}”` : '')),
+        ...talk.slice(-2).map((c) => h('div', { class: 'said' }, h('b', {}, nameOf(c.from)), ' ' + c.text)),
+        h('div', { class: 'row reacts' }, ...buttons,
+          h('button', { class: 'react talk', onclick: () => openTalk(id, k) }, '💬 ', talk.length ? plural(talk.length, 'comment') : 'Comment'))));
   }));
   if (!feed.length) $('feed').append(h('li', { class: 'empty' }, 'No check-ins yet. Go first! 🏁'));
 }
-async function cheer(to, day, undo) {
+async function react(to, day, e, undo) {
   const ref = db.doc(`cheers/${to}_${day}_${user.uid}`);
-  try { await (undo ? ref.delete() : ref.set({ to, day, from: user.uid })); } catch { toast('That didn’t go through. Try again.'); }
+  try { await (undo ? ref.delete() : ref.set({ to, day, from: user.uid, e })); } catch { toast('That didn’t go through. Try again.'); }
+}
+
+/* ---------- comments ---------- */
+const nameOf = (id) => members[id]?.name || 'Someone';
+const commentsOn = (to, day) => Object.entries(comments).map(([id, c]) => ({ id, ...c }))
+  .filter((c) => c.to === to && c.day === day).sort((a, b) => a.at.localeCompare(b.at));
+let thread = null;
+function openTalk(to, day) {
+  thread = { to, day };
+  $('t-text').value = ''; say('t-msg');
+  renderTalk(); $('talk').showModal();
+}
+function renderTalk() {
+  const { to, day } = thread, e = members[to]?.days[day], list = commentsOn(to, day);
+  $('talk-about').replaceChildren(h('b', {}, nameOf(to)), e ? ' ' + describe(e) : '', h('div', { class: 'meta' }, fmt(day)));
+  $('talk-list').replaceChildren(...list.map((c) => h('li', {}, h('span', { class: 'ic' }, avatar(members[c.from]?.icon)),
+    h('div', { class: 'body' }, h('b', {}, nameOf(c.from)), h('div', {}, c.text)),
+    (c.from === user.uid || to === user.uid) && armedDelete(h('button', { class: 'link', type: 'button' }), 'Delete', () => db.doc('comments/' + c.id).delete()))));
+  if (!list.length) $('talk-list').append(h('li', { class: 'empty' }, 'No comments yet. Say something nice, or talk some trash. 😏'));
+}
+$('talk-x').onclick = () => $('talk').close();
+$('talk').onclick = (e) => { if (e.target === $('talk')) $('talk').close(); };
+$('talk').onclose = () => { thread = null; };
+$('talk-form').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const text = $('t-text').value.trim(), at = new Date().toISOString();
+  if (!text) return;
+  $('t-go').disabled = true; say('t-msg');
+  try {
+    await db.doc(`comments/${user.uid}_${crypto.randomUUID()}`).set({ ...thread, from: user.uid, text, at });
+    $('t-text').value = '';
+  } catch { say('t-msg', 'That wasn’t sent. Check your connection and try again.', true); } finally { $('t-go').disabled = false; }
+};
+// New comments on your check-ins since you last opened the Group tab on this device.
+const seenKey = () => 'comments-seen-' + user.uid;
+function renderUnread() {
+  const mine = Object.values(comments).filter((c) => c.to === user.uid && c.from !== user.uid).map((c) => c.at).sort();
+  if (tab === 'group' && mine.length) localStorage.setItem(seenKey(), mine.at(-1));
+  const n = mine.filter((at) => at > (localStorage.getItem(seenKey()) || '')).length;
+  show('unread', n > 0); $('unread').textContent = n; $('unread').setAttribute('aria-label', plural(n, 'new comment'));
 }
 
 /* ---------- me ---------- */
@@ -407,12 +456,13 @@ function watchGroup() {
   watch('members', (x) => { members = x; loaded = true; });
   watch(`weights/${user.uid}/days`, (x) => { weights = x; weightsReady = true; });
   watch('cheers', (x) => { cheers = x; });
+  watch('comments', (x) => { comments = x; });
 }
 async function onUser(u) {
   stopWatching();
   user = u; failed = ''; tab = 'today';
   authed = joined = loaded = weightsReady = editing = false;
-  members = {}; weights = {}; cheers = {};
+  members = {}; weights = {}; cheers = {}; comments = {};
   render();
   if (u) {
     try {

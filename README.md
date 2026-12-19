@@ -23,4 +23,4 @@ While `js/firebase-config.js` is empty, the app runs in preview mode and saves o
 
 Invite people with `https://<site>/#join=<group code>`.
 
-To remove someone, change the group code, then delete their `joins` and `members` documents in the Firebase console.
+To remove someone, change the group code, then delete their `joins` and `members` documents (and any `comments` you don't want to keep) in the Firebase console.

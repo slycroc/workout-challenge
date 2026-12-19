@@ -31,14 +31,32 @@ service cloud.firestore {
         && request.resource.data.get('chg', 0) is number;
     }
 
-    // High-fives: one per person per check-in.
+    // Reactions: one per person per check-in, changeable.
     match /cheers/{id} {
       allow read: if joined();
-      allow create: if joined()
-        && request.resource.data.keys().hasOnly(['to', 'day', 'from'])
+      allow create, update: if joined()
+        && request.resource.data.keys().hasOnly(['to', 'day', 'from', 'e'])
         && request.resource.data.from == request.auth.uid
+        && request.resource.data.e in ['🙌', '🔥', '💪', '😂']
         && id == request.resource.data.to + '_' + request.resource.data.day + '_' + request.auth.uid;
       allow delete: if joined() && resource.data.from == request.auth.uid;
+    }
+
+    // Comments on check-ins. The writer or the check-in's owner can delete one; nobody can edit.
+    match /comments/{id} {
+      allow read: if joined();
+      allow create: if joined()
+        && request.resource.data.keys().hasOnly(['to', 'day', 'from', 'text', 'at'])
+        && request.resource.data.from == request.auth.uid
+        && exists(/databases/$(database)/documents/members/$(request.resource.data.to))
+        && request.resource.data.day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 300
+        && request.resource.data.at is string
+        && request.resource.data.at.size() <= 30;
+      allow delete: if joined()
+        && (resource.data.from == request.auth.uid || resource.data.to == request.auth.uid);
     }
 
     // Weigh-ins are visible to their owner only.
