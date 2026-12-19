@@ -71,6 +71,8 @@ const DAILYMOTION_PLAYER = '';
 export function embedFor(url) {
   const dm = /^https:\/\/(?:www\.)?dailymotion\.com\/(video|playlist)\/(\w+)/.exec(url);
   if (dm) return DAILYMOTION_PLAYER && `https://geo.dailymotion.com/player/${DAILYMOTION_PLAYER}.html?${dm[1]}=${dm[2]}`;
+  const gd = /^https:\/\/drive\.google\.com\/(?:file\/d\/|open\?(?:.*&)?id=)([\w-]+)/.exec(url);
+  if (gd) return `https://drive.google.com/file/d/${gd[1]}/preview`;
   const yt = /^https:\/\/(?:(?:www|m)\.)?(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/.exec(url);
   return yt ? `https://www.youtube-nocookie.com/embed/${yt[1]}` : null;
 }

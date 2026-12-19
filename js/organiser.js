@@ -2,7 +2,7 @@
 // Edits go to a draft. Saving writes only schedule/plan (and keeps the old one in
 // schedule/previous), so nobody's logs are ever touched.
 import { $, h, plural } from './dom.js';
-import { WORKOUTS, iconFor } from './workouts.js';
+import { WORKOUTS, iconFor, videoFor } from './workouts.js';
 import { key, parse, add, fmt } from './stats.js';
 
 const ICONS = ['💪', '🏋️', '🏃', '🚶', '🚴', '🏊', '🥾', '🧘', '🥊', '🏀', '⚽', '🎾', '⛷️', '🛶', '🧗', '💃', '⚡', '🔥', '🎯', '❤️', '✨'];
@@ -125,18 +125,38 @@ export function createOrganiser(ctx) {
       if (was && was !== w) { draft.days.forEach((d) => { if (d.w === was) d.w = w; }); delete draft.videos[was]; }
       draft.workouts = draft.workouts.filter((x) => x.w !== w && x.w !== was);
       draft.workouts.push({ w, icon: icons.querySelector(':checked').value, ...(m > 0 && { min: Math.min(m, 600) }) });
-      if (url) draft.videos[w] = url; else delete draft.videos[w];
-      touch(); drawWorkouts(); drawSchedule();
+      setVideo(w, url);
+      touch(); drawWorkouts(); drawVideos(); drawSchedule();
       toast(`${w} is ready. Pick it on any day, then save.`);
     };
     $('org-workouts').replaceChildren(
       h('ul', { class: 'feed' }, ...draft.workouts.map((x) => h('li', {}, h('span', { class: 'ic' }, x.icon),
         h('div', { class: 'body' }, h('b', {}, x.w), h('div', { class: 'meta' }, [x.min && x.min + ' min', draft.videos[x.w] && 'has video'].filter(Boolean).join(' · '))),
         button('Edit', () => drawWorkouts(x), 'btn small'),
-        button('Remove', () => { draft.workouts = draft.workouts.filter((y) => y !== x); touch(); drawWorkouts(); drawSchedule(); })))),
+        button('Remove', () => { draft.workouts = draft.workouts.filter((y) => y !== x); touch(); drawWorkouts(); drawVideos(); drawSchedule(); })))),
       h('div', { class: 'card stack' }, h('b', {}, edit ? 'Edit ' + edit.w : 'New workout'),
         h('label', {}, 'Name', name), h('div', { class: 'two' }, h('label', {}, 'Minutes', min), h('label', {}, 'Video link', link)), icons, msg,
         h('div', { class: 'row' }, button(edit ? 'Update workout' : '+ Add workout', save, 'btn'), edit && button('Cancel', () => drawWorkouts()))));
+  }
+
+  /* ----- video links for the built-in workouts ----- */
+  // An empty link goes back to the original one.
+  function setVideo(w, url) {
+    const link = url || ctx.original.videos?.[w];
+    if (link) draft.videos[w] = link; else delete draft.videos[w];
+  }
+  function videoRow(w) {
+    const open = h('a', { target: '_blank', rel: 'noopener', 'data-out': '' }, 'Open');
+    const input = h('input', { type: 'url', pattern: 'https://\\S+', title: 'Starts with https://', placeholder: 'https://', value: videoFor(w, draft), 'aria-label': 'Video link for ' + w });
+    const show = () => { const v = videoFor(w, draft); open.hidden = !v; if (v) open.href = v; };
+    input.oninput = () => { if (input.validity.valid) { setVideo(w, input.value.trim()); show(); } touch(); };
+    input.onchange = () => { if (!input.value.trim()) input.value = videoFor(w, draft) || ''; };
+    show();
+    return h('div', { class: 'ovid' }, h('b', {}, `${icon(w)} ${w}`), input, open);
+  }
+  function drawVideos() {
+    $('org-videos').replaceChildren(...Object.entries(WORKOUTS).map(([group, list]) =>
+      h('details', { class: 'card' }, h('summary', {}, h('b', {}, group)), h('div', { class: 'stack' }, ...list.map(videoRow)))));
   }
 
   /* ----- people and code ----- */
@@ -172,7 +192,9 @@ export function createOrganiser(ctx) {
 
   /* ----- save, undo, reset ----- */
   $('org-save').onclick = async () => {
-    const problem = planProblem(draft);
+    const bad = $('org-videos').querySelector('input:invalid');
+    if (bad) bad.closest('details').open = true;
+    const problem = bad ? `${bad.getAttribute('aria-label')} has to start with https://` : planProblem(draft);
     if (problem) { state(problem); return; }
     $('org-save').disabled = true;
     try {
@@ -203,7 +225,7 @@ export function createOrganiser(ctx) {
     const start = h('input', { type: 'date', value: draft.start, onchange: () => { if (start.value) { draft.start = start.value; touch(); drawSchedule(); } } });
     const note = h('input', { value: draft.note, maxlength: 300, oninput: () => { draft.note = note.value; touch(); } });
     $('org-basics').replaceChildren(h('label', {}, 'Challenge name', title), h('label', {}, 'Day 1', start), h('label', {}, 'Note above the calendar', note));
-    drawWorkouts(); drawSchedule(); drawPeople();
+    drawWorkouts(); drawVideos(); drawSchedule(); drawPeople();
   }
 
   load(ctx.plan()); draw(); loadCode();

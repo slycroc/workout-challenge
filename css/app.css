@@ -27,7 +27,7 @@ section{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 
 /* forms and buttons */
 label,legend{font-size:14px;font-weight:600;color:var(--muted)}
-label input:not([type=radio]),select{display:block;width:100%;min-height:48px;margin-top:4px;padding:10px 12px;font-size:16px;font-weight:500;color:var(--ink);background:var(--bg);border:2px solid var(--line);border-radius:12px}
+label input:not([type=radio]),.ovid input,select{display:block;width:100%;min-height:48px;margin-top:4px;padding:10px 12px;font-size:16px;font-weight:500;color:var(--ink);background:var(--bg);border:2px solid var(--line);border-radius:12px}
 .btn{min-height:46px;padding:9px 18px;font-weight:700;color:var(--ink);background:var(--card);border:2px solid var(--line);border-bottom-width:5px;border-radius:14px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .btn:active{transform:translateY(2px)}
 .btn.small{min-width:44px;padding:6px 12px}
@@ -135,6 +135,9 @@ details.card[open]>summary{margin-bottom:10px}
 .oday select,.ophase select,.oday label input,.ophase label input:not([type=radio]){margin:0}
 .check{display:flex;align-items:center;gap:6px;min-height:44px}
 label.check input:not([type=radio]){display:inline-block;width:20px;min-height:20px;margin:0}
+.ovid{display:grid;grid-template-columns:170px minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:14px}
+.ovid input{margin:0}
+.ovid input:invalid{border-color:#c62828}
 .ophase{display:grid;grid-template-columns:48px minmax(0,1fr) 150px 64px;gap:8px;align-items:center}
 .ophase input[type=color]{width:48px;height:48px;padding:4px;border:2px solid var(--line);border-radius:12px;background:var(--bg)}
 .savebar{position:sticky;bottom:calc(84px + env(safe-area-inset-bottom));display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--card);border:2px solid var(--line);border-radius:18px;padding:10px 14px;font-size:14px;z-index:2}
@@ -142,6 +145,8 @@ label.check input:not([type=radio]){display:inline-block;width:20px;min-height:2
 @media(max-width:600px){
   .oday{grid-template-columns:minmax(0,1fr) 84px;padding-bottom:10px;border-bottom:1px solid var(--line)}
   .oday .check{grid-column:2;grid-row:1;font-size:12px;min-height:32px}
+  .ovid{grid-template-columns:minmax(0,1fr) 44px}
+  .ovid b{grid-column:1/-1}
   .ophase{grid-template-columns:48px minmax(0,1fr)}
   .ophase select,.ophase .link{grid-column:2}
   .ophase .link{justify-self:start}
